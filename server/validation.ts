@@ -21,7 +21,7 @@ const plan = z.strictObject({
   title: text,
   kind: z.enum(['Gift', 'Experience', 'Act of care', 'Words']),
   target: date,
-  details: z.record(z.string().max(100), text),
+  details: z.record(z.string().max(160), text),
   ready: flag,
   paused: flag,
   tasks: z.array(task).max(80),

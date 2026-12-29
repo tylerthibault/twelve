@@ -1,0 +1,101 @@
+"""Exercise the default built client with a disposable, migrated database."""
+import os
+import re
+import secrets
+import subprocess
+import time
+import urllib.request
+from urllib.parse import urlparse
+from playwright.sync_api import sync_playwright
+
+url = os.environ["TEST_DATABASE_URL"]
+assert urlparse(url).path.endswith("_test")
+base = "http://127.0.0.1:43219"
+server = subprocess.Popen(["node","--experimental-strip-types","server/main.ts"],
+    env={**os.environ,"PORT":"43219","HOST":"127.0.0.1","APP_ORIGIN":base,
+         "DATABASE_URL":url,"ALLOW_REGISTRATION":"true","AI_ENABLED":"false"})
+try:
+    for attempt in range(60):
+        try:
+            urllib.request.urlopen(base + "/health",timeout=1).close()
+            break
+        except OSError:
+            time.sleep(.1)
+    assert server.poll() is None
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM") or None)
+        errors = []
+        def press(p,name):
+            p.get_by_role("button",name=name,exact=True).first.click()
+        def fill(p,name,value):
+            p.get_by_label(name,exact=True).first.fill(value)
+        def sign_up(person):
+            p=browser.new_page(viewport={"width":390,"height":844})
+            p.set_default_timeout(15000)
+            p.on("pageerror",lambda e:errors.append(str(e)))
+            p.on("response",lambda r:print(r.status,r.url.split("/")[-1]) if r.status>=400 and r.status!=401 else None)
+            p.goto(base,wait_until="domcontentloaded")
+            press(p,"Create an account")
+            fill(p,"First name",person)
+            fill(p,"Email",secrets.token_hex(10)+"@example.invalid")
+            fill(p,"Password",secrets.token_hex(20))
+            press(p,"Create account")
+            press(p,"Typed questionnaire")
+            fill(p,"What would you happily spend a free afternoon doing?","Painting")
+            press(p,"Review sharing")
+            press(p,"Save profile")
+            press(p,"Choose this month")
+            p.get_by_text("Invite your partner",exact=True).wait_for()
+            return p
+
+        a=sign_up("Casey")
+        b=sign_up("Jamie")
+        press(a,"Create invitation")
+        code=a.get_by_text(re.compile(r"^[a-zA-Z0-9_-]{43}$")).inner_text()
+        fill(b,"Partner’s invitation code",code)
+        press(b,"Accept invitation")
+        b.get_by_text("Jamie + Casey",exact=True).wait_for()
+        a.reload(wait_until="networkidle")
+        press(a,"View this month")
+        press(a,"Create my own gesture")
+        fill(a,"Gesture","Private coffee card")
+        fill(a,"Shop","Secret place")
+        press(a,"Review action plan")
+        press(a,"Save plan")
+        press(a,"01 Start with a small detail")
+        press(a,"View gesture")
+        press(a,"Mark ready")
+        press(a,"Mark given")
+        press(a,"Preview reveal")
+        b.reload(wait_until="networkidle")
+        assert "Private coffee" not in b.locator("body").inner_text()
+        assert "Reflect together" not in b.locator("body").inner_text()
+        fill(a,"What should your partner see?","Coffee date")
+        press(a,"Reveal to partner")
+        a.get_by_text("Casey + Jamie",exact=True).wait_for()
+        b.reload(wait_until="networkidle")
+        press(b,"Reflect together")
+        press(b,"5")
+        fill(b,"What felt caring? What would you change?","Good conversation")
+        press(b,"Share my feedback with Casey")
+        press(b,"Save reflection")
+        press(b,"Shared memories")
+        assert "Secret place" not in b.locator("body").inner_text()
+        a.reload(wait_until="networkidle")
+        press(a,"Us")
+        press(a,"Shared memories")
+        a.get_by_text("Good conversation",exact=False).wait_for()
+        assert not a.evaluate("document.cookie")
+        stale=a.evaluate("""async () => (await fetch('/api/connect', {method:'POST',
+          headers:{'Content-Type':'application/json','X-Twelve':'1','X-Twelve-Viewer':'old-viewer'},
+          body:JSON.stringify({action:'disconnect'})})).status""")
+        assert stale==409
+        press(a,"Account")
+        press(a,"Sign out")
+        a.get_by_text("Welcome back.",exact=True).wait_for()
+        assert not errors,errors
+        print("Two-session browser flow passed")
+        browser.close()
+finally:
+    server.terminate()
+    server.wait(timeout=10)

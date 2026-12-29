@@ -1,3 +1,4 @@
+import type { Remote } from './Online'
 import React, {
   createContext,
   useContext,
@@ -65,7 +66,9 @@ type AppContext = {
   route: Route
   go: (screen: Screen, options?: Omit<Route, 'screen'>) => void
   back: () => void
-  send: (c: Command) => boolean
+  send: (c: Command) => Promise<boolean>
+  remote?: Remote
+  top: () => void
   reset: () => void
   switchUser: (u: User) => void
   alert: (m: string) => void
@@ -379,12 +382,16 @@ export function Field({
   set,
   placeholder,
   multi = false,
+  secret = false,
+  email = false,
 }: {
   label: string
   value?: string
   set: (v: string) => void
   placeholder?: string
   multi?: boolean
+  secret?: boolean
+  email?: boolean
 }) {
   const [focus, focusOn] = useState(false)
   return (
@@ -393,6 +400,10 @@ export function Field({
         {label}
       </T>
       <TextInput
+        secureTextEntry={secret}
+        keyboardType={email ? 'email-address' : 'default'}
+        autoCapitalize={email || secret ? 'none' : 'sentences'}
+        autoCorrect={!(email || secret)}
         accessibilityLabel={label}
         placeholder={placeholder}
         placeholderTextColor="#667080"

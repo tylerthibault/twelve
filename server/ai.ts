@@ -1,3 +1,4 @@
+import { allowed } from '../src/features.ts'
 import { z } from 'zod'
 import { type Db, Problem } from './db.ts'
 import { loadSpace } from './workspace.ts'
@@ -100,6 +101,8 @@ export async function aiRoute(
   const a = args.parse(body)
   const { input, rateIn, rateOut, c, version, userId, period, max } =
     await auth(async (db, id) => {
+      if (!allowed(a.task === 'ideas' ? 'ideas.ai' : 'planning.ai'))
+        throw new Problem(403, 'Feature unavailable.')
       const parsed = config.safeParse(process.env)
       if (!parsed.success)
         throw new Problem(503, 'AI is off. Use the local prompts.')

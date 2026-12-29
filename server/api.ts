@@ -1,3 +1,4 @@
+import { allowed, required } from '../src/features.ts'
 import express, { type Request, type Response } from 'express'
 import helmet from 'helmet'
 import { randomBytes, createHash, scrypt, timingSafeEqual } from 'node:crypto'
@@ -157,6 +158,14 @@ export function createApp(pool: Pool, origin: string) {
       )
       if (!sessionRow) throw new Problem(401, 'Please sign in.')
       const id: string = sessionRow.owner_id
+      const expected = req.get('x-twelve-viewer')
+      if (expected && expected !== id)
+        throw new Problem(
+          409,
+          'The signed-in account changed. Reload the page.',
+        )
+      if (req.method === 'POST' && !req.get('authorization') && !expected)
+        throw new Problem(403, 'Reload your account.')
       await db.query("SELECT set_config('twelve.viewer',$1,true)", [id])
       return fn(db, id)
     })
@@ -169,6 +178,9 @@ export function createApp(pool: Pool, origin: string) {
   })
   app.post('/api/command', async (req, res) => {
     const body = request.parse(req.body)
+    const feature = required(body.command)
+    if (feature && !allowed(feature))
+      throw new Problem(403, 'Feature unavailable.')
     res.json(
       await authorized(req, async (db, id) => {
         await dispatch(db, id, body.revision, body.command)

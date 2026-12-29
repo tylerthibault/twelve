@@ -1,3 +1,4 @@
+import { allowed, required } from '../src/features.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -91,4 +92,52 @@ test('complex plans have lead times, dependencies, editable dates and preserved 
   assert.equal(result.tasks[0].due, tasks[0].due)
   assert.equal(result.tasks[1].due, shift(tasks[1].due, 7))
   assert.equal(old.target, shift(result.target, -7))
+})
+
+test('working memory uses current, authorized inputs and leaves history intact', () => {
+  let s = seed(now, true)
+  const note = s.people.Alex.notes[0]
+  const previous = s.people.Alex.plans.filter((p) => p.given)
+  const ideas = () => JSON.stringify(suggest(view(s, 'Alex'), 2))
+  assert.ok(ideas().includes(note.body))
+  s = act(s, 'Alex', { type: 'note', note: { ...note, active: false } })
+  assert.ok(!ideas().includes(note.body))
+  s = act(s, 'Sam', {
+    type: 'profile',
+    profile: { Interests: 'New interest' },
+    share: [],
+  })
+  assert.ok(!ideas().includes('New interest'))
+  assert.deepEqual(
+    s.people.Alex.plans.filter((p) => p.given),
+    previous,
+  )
+})
+test('free feature policy can simulate denials without gating revocations', () => {
+  const key = required({
+    type: 'save',
+    plan: startPlan(2, 'Tea', 'Gift', now),
+  })!
+  assert.ok(allowed(key))
+  assert.equal(allowed(key, {}), false)
+  assert.equal(required({ type: 'forget', id: 'something' }), undefined)
+  assert.equal(required({ type: 'respond', id: 'something' }), undefined)
+})
+test('does not silently double-book months or finish blocked tasks', () => {
+  const s = seed(now, false)
+  const plan = startPlan(3, 'Quiet evening', 'Experience', now)
+  plan.tasks = prepare(plan)
+  const saved = act(s, 'Alex', { type: 'save', plan })
+  assert.throws(() =>
+    act(saved, 'Alex', { type: 'save', plan: { ...plan, id: 'secondplan' } }),
+  )
+  assert.throws(() =>
+    act(saved, 'Alex', {
+      type: 'save',
+      plan: {
+        ...plan,
+        tasks: plan.tasks.map((t, i) => ({ ...t, done: i === 1 })),
+      },
+    }),
+  )
 })

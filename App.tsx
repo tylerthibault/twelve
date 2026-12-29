@@ -1,3 +1,5 @@
+import { Online, type Remote } from './src/Online'
+import type { Scope } from './src/domain'
 import React, { useState, useEffect, useRef } from 'react'
 import {
   View,
@@ -56,7 +58,15 @@ export default function App() {
       <StatusBar barStyle="light-content" backgroundColor={C.ink} />
       <SafeAreaView style={{ flex: 1, backgroundColor: C.ink }}>
         {loaded || err ? (
-          <Root />
+          process.env.EXPO_PUBLIC_DEMO === 'true' ? (
+            <Root />
+          ) : (
+            <Online
+              render={(v, run, remote, setup) => (
+                <Shell key={v.user} {...{ v, run, remote, setup }} />
+              )}
+            />
+          )
         ) : (
           <ActivityIndicator style={{ flex: 1 }} color={C.gold} />
         )}
@@ -115,7 +125,12 @@ function Root() {
       {session ? (
         <Shell
           key={session.user}
-          {...{ session, setup, save }}
+          setup={setup}
+          v={view(session.data, session.user)}
+          run={async (c) =>
+            save({ ...session, data: act(session.data, session.user, c) })
+          }
+          reset={() => save(null)}
           change={(user) => {
             setSetup(false)
             save({ ...session, user })
@@ -128,19 +143,22 @@ function Root() {
   )
 }
 function Shell({
-  session,
-  save,
-  change,
+  v,
+  run,
+  remote,
   setup,
+  reset = () => {},
+  change = () => {},
 }: {
-  session: Session
-  save: (s: Session | null) => void
-  change: (u: User) => void
+  v: Scope
+  run: (c: Command) => Promise<void>
+  remote?: Remote
   setup: boolean
+  reset?: () => void
+  change?: (u: User) => void
 }) {
-  const { user, data } = session
-  const v = view(data, user)
-  const slot = current(data.start, today())
+  const user = v.name
+  const slot = current(v.start, today())
   const [history, set] = useState<Route[]>(
     setup
       ? [{ screen: 'Us' }, { screen: 'Profile', setup: true }]
@@ -176,9 +194,9 @@ function Shell({
     else set((h) => [...h, next])
     alert('')
   }
-  function send(c: Command) {
+  async function send(c: Command) {
     try {
-      save({ user, data: act(data, user, c) })
+      await run(c)
       alert('')
       return true
     } catch (e) {
@@ -244,7 +262,9 @@ function Shell({
         go,
         back,
         switchUser: change,
-        reset: () => save(null),
+        remote,
+        reset,
+        top: () => scroll.current?.scrollTo({ y: 0, animated: false }),
         alert,
       }}
     >
@@ -264,7 +284,11 @@ function Shell({
           </Tap>
           <Row gap={width > 365 ? 18 : 10}>
             {width > 500 && (
-              <Meta color={C.paper}>Local demo · Sample data only</Meta>
+              <Meta color={C.paper}>
+                {remote
+                  ? 'A year of knowing you'
+                  : 'Local demo · Sample data only'}
+              </Meta>
             )}
             <Tap
               on={() => go('Actions')}
@@ -275,13 +299,17 @@ function Shell({
             </Tap>
             <Tap
               on={() => go('Account')}
-              label="Demo accounts"
+              label={remote ? 'Account' : 'Demo accounts'}
               style={{ padding: 10, borderWidth: 1, borderColor: '#8290A0' }}
             >
               <Row gap={7}>
-                <Icon name="switch" color={C.gold} size={17} />
+                <Icon
+                  name={remote ? 'Us' : 'switch'}
+                  color={C.gold}
+                  size={17}
+                />
                 <T mono size={12} color={C.white}>
-                  {user.toUpperCase()}
+                  {user.slice(0, width > 500 ? 16 : 6).toUpperCase()}
                 </T>
               </Row>
             </Tap>
@@ -300,14 +328,20 @@ function Shell({
             }}
           >
             {menu}
-            <Tap on={() => change(other(user))} label="Switch demo partner">
-              <Stack gap={8}>
-                <Meta color={C.gold}>Demo accounts</Meta>
-                <T color={C.white} size={14}>
-                  Switch to {other(user)} →
-                </T>
-              </Stack>
-            </Tap>
+            {remote ? (
+              <Tap label="Refresh account" on={remote.refresh}>
+                <Meta color={C.white}>Refresh account</Meta>
+              </Tap>
+            ) : (
+              <Tap on={() => change(other(user))} label="Switch demo partner">
+                <Stack gap={8}>
+                  <Meta color={C.gold}>Demo accounts</Meta>
+                  <T color={C.white} size={14}>
+                    Switch to {other(user)} →
+                  </T>
+                </Stack>
+              </Tap>
+            )}
           </Stack>
         )}
         <ScrollView
@@ -360,9 +394,15 @@ function Shell({
             ) : (
               <Personal />
             )}
-            <Tap on={() => go('Account')} label="Local demo settings">
-              <Meta>Local demo · {user} · Switch or reset →</Meta>
-            </Tap>
+            {remote ? (
+              <Tap on={remote.refresh} label="Refresh">
+                <Meta>Refresh account ↻</Meta>
+              </Tap>
+            ) : (
+              <Tap on={() => go('Account')} label="Local demo settings">
+                <Meta>Local demo · {user} · Switch or reset →</Meta>
+              </Tap>
+            )}
           </Stack>
         </ScrollView>
       </View>

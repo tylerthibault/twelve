@@ -4,18 +4,19 @@
   "private": true,
   "main": "index.ts",
   "scripts": {
-    "start": "expo start",
-    "web": "expo start --web",
-    "ios": "expo start --ios",
-    "android": "expo start --android",
-    "build": "expo export --platform web",
+    "start": "expo start --clear",
+    "web": "npm run build && npm run api",
+    "ios": "expo start --clear --ios",
+    "android": "expo start --clear --android",
+    "build": "EXPO_PUBLIC_DEMO=false expo export --clear --platform web",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "typecheck": "tsc --noEmit && tsc -p server --noEmit",
     "api": "node --experimental-strip-types server/main.ts",
     "migrate": "node --experimental-strip-types server/main.ts migrate",
     "test:api": "node --experimental-strip-types --test server/integration.test.ts",
-    "demo": "EXPO_PUBLIC_DEMO=true expo start --web",
-    "build:demo": "EXPO_PUBLIC_DEMO=true expo export --platform web --output-dir dist-demo"
+    "demo": "EXPO_PUBLIC_DEMO=true expo start --clear --web",
+    "build:demo": "EXPO_PUBLIC_DEMO=true expo export --clear --platform web --output-dir dist-demo",
+    "demo:file": "npm run build:demo && node scripts/portable.mjs"
   },
   "engines": {
     "node": ">=22.14"
@@ -26,6 +27,7 @@
     "@expo/metro-runtime": "~6.1.2",
     "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "54.0.38",
+    "expo-crypto": "~15.0.9",
     "expo-font": "~14.0.11",
     "expo-secure-store": "~15.0.8",
     "express": "^5.3.0",

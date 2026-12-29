@@ -233,7 +233,7 @@ function Actions({ compact = false }: { compact?: boolean }) {
 export function Home() {
   const { v, go, slot, route, send } = useApp(),
     wide = useWide()
-  const { own, start, user } = v
+  const { own, start, name: user } = v
   const index = route.slot ?? slot
   const p = own.plans.find((a) => a.slot === index)
   const task = p && upcoming([p])[0]?.t

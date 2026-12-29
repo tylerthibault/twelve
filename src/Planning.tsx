@@ -1,3 +1,5 @@
+import { allowed } from './features'
+import { Assistant, type AIResponse } from './Online'
 import React, { useState } from 'react'
 import { View } from 'react-native'
 import {
@@ -40,19 +42,21 @@ import {
 
 function Ideas() {
   const { v, go, slot, route } = useApp()
+  const [extra, add] = useState<AIResponse['ideas']>([])
   const i = route.slot ?? slot
   return (
     <>
       <Title
         label={'Month ' + two(i + 1) + '   /   Inspiration'}
-        hint="Local prompts drawn from shared answers and your private notes. No AI service is connected. Edit anything you choose."
+        hint="Local prompts drawn from shared answers and your private notes. Edit anything you choose."
       >
         Start with a detail.
       </Title>
       <Button on={() => go('Plan', { slot: i })} icon="plus">
         Create my own gesture
       </Button>
-      {suggest(v, i).map((a, index) => (
+      <Assistant slot={i} onResult={(r) => add(r.ideas)} />
+      {[...extra, ...suggest(v, i)].map((a, index) => (
         <Card key={index}>
           <Meta>{a.kind}</Meta>
           <T size={22} bold>
@@ -162,7 +166,7 @@ function Tasks({
           >
             <Check
               value={t.done}
-              on={() => {
+              on={async () => {
                 if (parent && !parent.done)
                   return alert('First complete “' + parent.text + '”.')
                 if (t.done && p.tasks.some((x) => x.after === t.id && x.done))
@@ -241,7 +245,9 @@ function Editor({ old }: { old?: Plan }) {
   })
   const [base, dateBase] = useState(p.target)
   const [auto, generate] = useState(!old)
-  const fields = questions(p)
+  const { top } = useApp()
+  const [extra, add] = useState<string[]>([])
+  const fields = [...new Set([...questions(p), ...extra])]
   const busy = v.own.plans.some((a) => a.slot === p.slot && a.id !== p.id)
   function next() {
     if (!p.title.trim()) return alert('Give your gesture a short title.')
@@ -257,6 +263,7 @@ function Editor({ old }: { old?: Plan }) {
     generate(false)
     dateBase(p.target)
     show(true)
+    top()
   }
   if (review)
     return (
@@ -281,13 +288,17 @@ function Editor({ old }: { old?: Plan }) {
         <Tasks p={p} set={set} editing />
         <Button
           tone="gold"
-          on={() => {
-            if (send({ type: 'save', plan: p })) go('Journey')
+          on={async () => {
+            if (
+              allowed('journey.plan') &&
+              (await send({ type: 'save', plan: p }))
+            )
+              go('Journey')
           }}
         >
           Save plan
         </Button>
-        <Button tone="outline" on={() => show(false)}>
+        <Button tone="outline" on={() => (show(false), top())}>
           Back to details
         </Button>
       </>
@@ -316,7 +327,7 @@ function Editor({ old }: { old?: Plan }) {
             <Chip
               key={kind}
               active={p.kind === kind}
-              on={() => {
+              on={async () => {
                 set({ ...p, kind })
                 if (!old) generate(true)
               }}
@@ -356,6 +367,13 @@ function Editor({ old }: { old?: Plan }) {
           {p.kind === 'Experience' ? 'A few logistics' : 'Little details'}
         </T>
         <T color={C.sub}>Optional. Fill in what you know now.</T>
+        {p.title.trim() !== '' && (
+          <Assistant
+            title={p.title}
+            slot={p.slot}
+            onResult={(r) => add(r.questions)}
+          />
+        )}
         {fields.map((k) => (
           <Field
             key={k}
@@ -408,8 +426,8 @@ function Move({ p }: { p: Plan }) {
       ))}
       <Button
         tone="gold"
-        on={() => {
-          if (send({ type: 'move', id: p.id, date: target })) back()
+        on={async () => {
+          if (await send({ type: 'move', id: p.id, date: target })) back()
         }}
       >
         Confirm new dates
@@ -426,7 +444,7 @@ function Reveal({ p }: { p: Plan }) {
         label="Explicit reveal"
         hint="Only this summary and the date given will be shared. Your private notes, checklist and preparation details stay with you."
       >
-        Share with {other(v.user)}
+        Share with {v.partnerName}
       </Title>
       <Field
         label="What should your partner see?"
@@ -441,8 +459,8 @@ function Reveal({ p }: { p: Plan }) {
         </T>
       </Card>
       <Button
-        on={() => {
-          if (send({ type: 'reveal', id: p.id, summary })) go('Us')
+        on={async () => {
+          if (await send({ type: 'reveal', id: p.id, summary })) go('Us')
         }}
         tone="gold"
       >
@@ -546,8 +564,8 @@ export function Planning() {
             <T>Remove this plan and its steps? The month will reopen.</T>
             <Button
               tone="danger"
-              on={() => {
-                if (send({ type: 'cancel', id: p.id })) go('Journey')
+              on={async () => {
+                if (await send({ type: 'cancel', id: p.id })) go('Journey')
               }}
             >
               Remove plan

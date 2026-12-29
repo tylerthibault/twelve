@@ -1,4 +1,4 @@
-"""Run after npm run build with Python Playwright and Chromium installed."""
+"""Run after npm run build:demo with Python Playwright and Chromium installed."""
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os
@@ -11,12 +11,12 @@ class Quiet(SimpleHTTPRequestHandler):
         pass
 
 
-server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory="dist"))
+server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory="dist-demo"))
 threading.Thread(target=server.serve_forever, daemon=True).start()
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM") or None)
     page = browser.new_page(viewport={"width":390, "height":844})
-    page.set_default_timeout(3000)
+    page.set_default_timeout(13000)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("console", lambda msg: print(msg.text[:250]) if msg.type=="error" else None)

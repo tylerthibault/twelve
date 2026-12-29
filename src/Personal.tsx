@@ -1,3 +1,6 @@
+import { VoiceAnswer } from './VoiceAnswer'
+import { allowed } from './features'
+import { Connection } from './Online'
 import React, { useState } from 'react'
 import { View } from 'react-native'
 import {
@@ -47,9 +50,9 @@ function ProfileEditor() {
     route.setup ? 'choose' : 'typed',
   )
   const [step, move] = useState(0)
-  function save() {
-    if (send({ type: 'profile', profile: form, share })) {
-      if (route.setup) go('Start')
+  async function save() {
+    if (await send({ type: 'profile', profile: form, share })) {
+      if (route.setup && !v.partner) go('Start')
       else go('Us')
     }
   }
@@ -68,8 +71,8 @@ function ProfileEditor() {
   return (
     <>
       <Title
-        label={'My profile   /   ' + v.user}
-        hint="Use fictional answers in this demo. You decide what your partner can see."
+        label={'My profile   /   ' + v.name}
+        hint="Choose which answers your partner can see. Skip anything you like."
       >
         {mode === 'review' ? 'Review and share' : 'What feels like you?'}
       </Title>
@@ -80,8 +83,8 @@ function ProfileEditor() {
               One question at a time
             </T>
             <T>
-              Preview a conversation by typing a reply. This prototype has no
-              microphone or voice service.
+              Speak or type at your own pace. Dictation depends on your device.
+              You can skip any question.
             </T>
             <Button on={() => choose('guided')}>Guided conversation</Button>
           </Card>
@@ -102,8 +105,22 @@ function ProfileEditor() {
       {mode === 'guided' && (
         <>
           <Card>
-            <Meta>Text preview / {step + 1} of 4</Meta>
+            <Meta>Guided interview / {step + 1} of 4</Meta>
             {field(profileFields[step], step)}
+            {allowed('profile.dictation') && (
+              <VoiceAnswer
+                key={step}
+                prompt={prompts[step]}
+                onAnswer={(text) =>
+                  set((previous) => ({
+                    ...previous,
+                    [profileFields[step]]: [previous[profileFields[step]], text]
+                      .filter(Boolean)
+                      .join(' '),
+                  }))
+                }
+              />
+            )}
             <Button
               on={() => (step === 3 ? choose('review') : move(step + 1))}
               tone="gold"
@@ -124,7 +141,7 @@ function ProfileEditor() {
       {mode === 'review' && (
         <>
           <Card>
-            <Section>Share with {other(v.user)}</Section>
+            <Section>Share with {v.partnerName}</Section>
             <T>
               Only checked answers will be shared once you connect. Uncheck to
               revoke access.
@@ -256,8 +273,10 @@ function Capture() {
       )}
       <Button
         tone="gold"
-        on={() => {
-          if (send({ type: 'note', note: n })) go('Journal', { idea: n.idea })
+        disabled={!allowed('journal.capture')}
+        on={async () => {
+          if (await send({ type: 'note', note: n }))
+            go('Journal', { idea: n.idea })
         }}
       >
         {n.idea ? 'Save idea' : 'Save observation'}
@@ -265,9 +284,9 @@ function Capture() {
       {route.note && (
         <Button
           tone="danger"
-          on={() => {
+          on={async () => {
             if (!confirm) ask(true)
-            else if (send({ type: 'forget', id: n.id }))
+            else if (await send({ type: 'forget', id: n.id }))
               go('Journal', { idea: n.idea })
           }}
         >
@@ -285,8 +304,8 @@ function Reflection() {
     r?.feedback ?? { rating: 0, note: '', share: false, learn: false },
   )
   if (!r) return <T>There’s no shared gesture to reflect on.</T>
-  function save(feedback?: Feedback) {
-    if (send({ type: 'respond', id: r!.id, feedback })) go('Us')
+  async function save(feedback?: Feedback) {
+    if (await send({ type: 'respond', id: r!.id, feedback })) go('Us')
   }
   return (
     <>
@@ -320,7 +339,7 @@ function Reflection() {
           value={f.share}
           on={() => set({ ...f, share: !f.share, learn: false })}
         >
-          Share my feedback with {other(v.user)}
+          Share my feedback with {v.partnerName}
         </Check>
         {f.share && (
           <Check value={f.learn} on={() => set({ ...f, learn: !f.learn })}>
@@ -385,10 +404,10 @@ function History() {
   )
 }
 export function Personal() {
-  const { route, v, go, send, switchUser, reset, alert } = useApp()
+  const { remote, route, v, go, send, switchUser, reset, alert } = useApp()
   const [confirm, ask] = useState(false)
   const [month, setMonth] = useState(v.start.slice(0, 7))
-  const name = other(v.user),
+  const name = v.partnerName,
     linked = !!v.partner
   const swap = (
     <Button icon="switch" on={() => switchUser(name)}>
@@ -401,9 +420,9 @@ export function Personal() {
       {linked ? (
         <Button
           tone="outline"
-          on={() => {
+          on={async () => {
             if (!confirm) ask(true)
-            else if (send({ type: 'disconnect' })) go('Us')
+            else if (await send({ type: 'disconnect' })) go('Us')
           }}
         >
           {confirm ? 'Confirm disconnect' : 'Disconnect partners'}
@@ -424,8 +443,8 @@ export function Personal() {
             </T>
             <Button
               tone="gold"
-              on={() => {
-                if (send({ type: 'accept' })) go('Us')
+              on={async () => {
+                if (await send({ type: 'accept' })) go('Us')
               }}
             >
               Accept invitation
@@ -463,10 +482,11 @@ export function Personal() {
           <Field label="Start month (YYYY-MM)" value={month} set={setMonth} />
           <Button
             tone="gold"
-            on={() => {
+            on={async () => {
               if (!validDate(month + '-01'))
                 return alert('Use a valid month, for example 2027-03.')
-              if (send({ type: 'start', date: month + '-01' })) go('Connect')
+              if (await send({ type: 'start', date: month + '-01' }))
+                go('Connect')
             }}
           >
             Choose this month
@@ -474,13 +494,26 @@ export function Personal() {
         </>
       )
     case 'Account':
+      if (remote)
+        return (
+          <>
+            <Title label="My account">{v.name}</Title>
+            <Button on={() => go('Profile')}>Profile and sharing</Button>
+            <Button tone="outline" on={() => go('Connect')}>
+              Connection settings
+            </Button>
+            <Button tone="outline" on={remote.logout}>
+              Sign out
+            </Button>
+          </>
+        )
       return (
         <>
           <Title
             label="Demo accounts"
             hint="Both fictional accounts live in unencrypted local storage. Switching roles is a simulation. Anyone on this device can access both sides. Use sample details only."
           >
-            {v.user}’s view
+            {v.name}’s view
           </Title>
           {swap}
           <Button tone="outline" on={() => go('Connect')}>
@@ -499,13 +532,14 @@ export function Personal() {
         </>
       )
     case 'Connect':
+      if (remote) return <Connection />
       return (
         <>
           <Title
             label="Connection   /   Local simulation"
             hint="No invitations leave this device. Switch roles to try the other side."
           >
-            {v.user} + {name}
+            {v.name} + {name}
           </Title>
           <Card>{connection}</Card>
           {swap}
@@ -581,7 +615,7 @@ export function Personal() {
       return (
         <>
           <Title label={'Us   /   ' + v.connection}>
-            {linked ? v.user + ' + ' + name : 'Your connection'}
+            {linked ? v.name + ' + ' + name : 'Your connection'}
           </Title>
           <Columns>
             <Stack>
@@ -598,7 +632,17 @@ export function Personal() {
                   Open journey
                 </Link>
               </Card>
-              {!linked && <Card>{connection}</Card>}
+              {!linked && (
+                <Card>
+                  {remote ? (
+                    <Button on={() => go('Connect')}>
+                      Manage partner invitation
+                    </Button>
+                  ) : (
+                    connection
+                  )}
+                </Card>
+              )}
               <Item
                 title="My profile"
                 hint="Review answers and choose what to share"
@@ -625,8 +669,12 @@ export function Personal() {
               />
               <Item title="Connection settings" on={() => go('Connect')} />
               <Item
-                title="Demo accounts"
-                hint="Switch partners or reset local data"
+                title={remote ? 'Account' : 'Demo accounts'}
+                hint={
+                  remote
+                    ? 'Profile and sign out'
+                    : 'Switch partners or reset local data'
+                }
                 on={() => go('Account')}
               />
             </Stack>

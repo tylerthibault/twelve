@@ -1,0 +1,12 @@
+*
+!App.tsx
+!app.json
+!index.ts
+!tsconfig.json
+!package*.json
+!src/
+!src/**
+!server/
+!server/**
+!migrations/
+!migrations/**
