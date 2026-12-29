@@ -1,0 +1,73 @@
+services:
+  db:
+    build:
+      context: ./deploy/postgres
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: twelve
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/twelve-admin/password
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+    volumes:
+      - twelve-data:/var/lib/postgresql/data
+      - twelve-admin:/run/twelve-admin
+    networks: [database]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "twelve"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+      start_period: 20s
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    user: "999:999"
+    command: ["node", "--experimental-strip-types", "server/bootstrap.ts"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [database]
+    volumes:
+      - twelve-admin:/run/twelve-admin:ro
+    environment:
+      TWELVE_DB_PASSWORD: ${SERVICE_PASSWORD_64_TWELVE}
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks: [default, database]
+    expose:
+      - "4000"
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "4000"
+      APP_ORIGIN: ${APP_ORIGIN:?}
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-false}
+      TWELVE_DB_PASSWORD: ${SERVICE_PASSWORD_64_TWELVE}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health',{signal:AbortSignal.timeout(3500)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+networks:
+  default: {}
+  database:
+    internal: true
+
+volumes:
+  twelve-data:
+  twelve-admin:
