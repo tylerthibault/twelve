@@ -42,7 +42,12 @@ try:
             press(p,"Create account")
             press(p,"Typed questionnaire")
             fill(p,"What would you happily spend a free afternoon doing?","Painting")
+            if person=="Casey":
+                p.get_by_text("Draft saved",exact=True).wait_for()
+                p.reload(wait_until="networkidle")
+                assert p.get_by_label("What would you happily spend a free afternoon doing?").input_value()=="Painting"
             press(p,"Review sharing")
+            if person=="Jamie": p.get_by_text("Painting",exact=True).click()
             press(p,"Save profile")
             press(p,"Choose this month")
             p.get_by_text("Invite your partner",exact=True).wait_for()
@@ -52,10 +57,7 @@ try:
         b=sign_up("Jamie")
         press(a,"Create invitation")
         code=a.get_by_text(re.compile(r"^[a-zA-Z0-9_-]{43}$")).inner_text()
-        fill(b,"Partner’s invitation code",code)
-        press(b,"Accept invitation")
-        b.get_by_text("Jamie + Casey",exact=True).wait_for()
-        a.reload(wait_until="networkidle")
+        press(a,"Continue to Today")
         press(a,"View this month")
         press(a,"Create my own gesture")
         fill(a,"Gesture","Private coffee card")
@@ -64,7 +66,24 @@ try:
         press(a,"Save plan")
         press(a,"01 Start with a small detail")
         press(a,"View gesture")
+        def state(p):
+            return p.request.get(base+"/api/me").json()["scope"]
+        def plan():
+            return state(a)["own"]["plans"][0]
+        a.get_by_text("Private coffee card",exact=True).first.wait_for()
+        fill(b,"Partner’s invitation code",code)
+        press(b,"Accept invitation")
+        b.get_by_text("Jamie + Casey",exact=True).wait_for()
+        assert "Private coffee" not in str(state(b))
+        a.get_by_text("Get Private coffee card at Secret place",exact=True).click()
+        a.get_by_text(re.compile("^COMPLETE",re.I)).first.wait_for()
+        completed=plan()["tasks"][0]
+        assert completed["done"]
+        press(a,"Reschedule")
+        press(a,"+ 7 days")
+        press(a,"Confirm new dates")
         press(a,"Mark ready")
+        assert plan()["tasks"][0]==completed
         press(a,"Mark given")
         press(a,"Preview reveal")
         b.reload(wait_until="networkidle")
@@ -73,7 +92,6 @@ try:
         fill(a,"What should your partner see?","Coffee date")
         press(a,"Reveal to partner")
         a.get_by_text("Casey + Jamie",exact=True).wait_for()
-        b.reload(wait_until="networkidle")
         press(b,"Reflect together")
         press(b,"5")
         fill(b,"What felt caring? What would you change?","Good conversation")
@@ -81,10 +99,19 @@ try:
         press(b,"Save reflection")
         press(b,"Shared memories")
         assert "Secret place" not in b.locator("body").inner_text()
-        a.reload(wait_until="networkidle")
         press(a,"Us")
         press(a,"Shared memories")
         a.get_by_text("Good conversation",exact=False).wait_for()
+        press(a,"Us")
+        press(a,"Get to know Jamie")
+        a.get_by_text("Painting",exact=True).wait_for()
+        press(b,"Us")
+        press(b,"My profile")
+        press(b,"Review sharing")
+        b.get_by_text("Painting",exact=True).click()
+        press(b,"Save profile")
+        a.get_by_text("No answers shared yet.",exact=True).wait_for()
+        press(a,"Us")
         assert not a.evaluate("document.cookie")
         stale=a.evaluate("""async () => (await fetch('/api/connect', {method:'POST',
           headers:{'Content-Type':'application/json','X-Twelve':'1','X-Twelve-Viewer':'old-viewer'},

@@ -1,3 +1,4 @@
+import { unchanged } from './sync'
 import { allowed } from './features'
 import React, { useState, useEffect, useRef, type ReactNode } from 'react'
 import {
@@ -10,7 +11,7 @@ import {
 } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
 import * as Crypto from 'expo-crypto'
-import { type Scope, type Command, type Kind } from './domain'
+import { type Scope, type Command, type Kind, type Profile } from './domain'
 import {
   Button,
   C,
@@ -30,8 +31,9 @@ export type AIResponse = {
   ideas: { title: string; kind: Kind; why: string }[]
   questions: string[]
 }
-type Action = 'invite' | 'revoke' | 'accept' | 'disconnect'
+type Action = 'decline' | 'invite' | 'revoke' | 'accept' | 'disconnect'
 export type Remote = {
+  saveDraft: (profile: Profile, previous?: Profile) => Promise<unknown>
   connect: (action: Action, code?: string) => Promise<string | undefined>
   refresh: () => Promise<void>
   logout: () => Promise<void>
@@ -40,6 +42,7 @@ export type Remote = {
 const web = Platform.OS === 'web'
 const tokenKey = 'twelve.session.v1'
 const base = web ? '' : process.env.EXPO_PUBLIC_API_URL
+class Conflict extends Error {}
 class SignedOut extends Error {}
 async function api<T>(
   path: string,
@@ -72,6 +75,7 @@ async function api<T>(
     if (!response.headers.get('content-type')?.includes('application/json'))
       throw Error('API missing. Serve the built web app from the Twelve API.')
     const json = await response.json()
+    if (response.status === 409) throw new Conflict(json.error)
     if (!response.ok) throw Error(json.error || 'Request failed.')
     return json
   } finally {
@@ -96,17 +100,32 @@ export function Online({
     [name, setName] = useState('')
   const [working, busy] = useState(false)
   const [setup, first] = useState(false)
-  const running = useRef(false)
+  const running = useRef(false),
+    generation = useRef(0),
+    reading = useRef(false)
+  const live = useRef<Data | null>(null)
+  function replace(next: Data | null) {
+    live.current = next
+    set(next)
+    if (!next) {
+      first(false)
+      setEmail('')
+      setPassword('')
+      setName('')
+      toggle(false)
+    }
+  }
   async function guard<T>(fn: () => Promise<T>) {
     if (running.current) throw Error('Another change is saving.')
     running.current = true
+    ++generation.current
     try {
       const result = await fn()
       message('')
       return result
     } catch (e) {
       if (e instanceof SignedOut) {
-        set(null)
+        replace(null)
         if (!web) await SecureStore.deleteItemAsync(tokenKey)
       }
       throw e
@@ -115,24 +134,112 @@ export function Online({
     }
   }
   async function refresh() {
+    if (running.current || reading.current) return
+    const ticket = ++generation.current
+    reading.current = true
     try {
-      await guard(async () => set(await api<Data>('me')))
+      const data = await api<Data>('me')
+      if (ticket !== generation.current) return
+      if (live.current && live.current.scope.user !== data.scope.user) first(false)
+      replace(data)
+      message('')
     } catch (e) {
-      if (!(e instanceof SignedOut))
+      if (ticket !== generation.current) return
+      if (e instanceof SignedOut) {
+        replace(null)
+        if (!web) await SecureStore.deleteItemAsync(tokenKey)
+      } else {
+        // Do not keep a revoked profile or feedback visible through a network outage.
+        const old = live.current
+        if (old)
+          replace({
+            ...old,
+            scope: {
+              ...old.scope,
+              partner: undefined,
+              partnerName: 'your partner',
+              received: [],
+              sent: [],
+            },
+          })
         message('Could not refresh. Check the API connection and retry.')
+      }
+    } finally {
+      reading.current = false
     }
   }
   useEffect(() => {
     void refresh()
+    const recheck = () => {
+      if (!running.current) {
+        reading.current = false
+        void refresh()
+      }
+    }
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') recheck()
+    })
+    if (web) {
+      window.addEventListener('pageshow', recheck)
+      window.addEventListener('popstate', recheck)
+    }
+    return () => {
+      generation.current++
+      sub.remove()
+      if (web) {
+        window.removeEventListener('pageshow', recheck)
+        window.removeEventListener('popstate', recheck)
+      }
+    }
   }, [])
   useEffect(() => {
     if (!account) return
-    const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'active' && !running.current) void refresh()
-    })
-    return () => sub.remove()
-  }, [account])
+    const t = setInterval(() => {
+      if (
+        web
+          ? document.visibilityState === 'visible'
+          : AppState.currentState === 'active'
+      )
+        void refresh()
+    }, 5000)
+    return () => clearInterval(t)
+  }, [account?.scope.user])
+  async function commit(c: Command, base: Data) {
+    let current = live.current
+    const conflict =
+      'This item changed elsewhere. Your edit was not saved. Keep a copy and reopen it to compare.'
+    if (
+      !current ||
+      (base !== current &&
+        (base.revision !== current.revision ||
+          base.scope.space !== current.scope.space ||
+          base.scope.user !== current.scope.user) &&
+        !unchanged(base.scope, current.scope, c))
+    )
+      throw Error(conflict)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        replace(
+          await api<Data>(
+            'command',
+            { revision: current.revision, command: c },
+            base.scope.user,
+          ),
+        )
+        return
+      } catch (e) {
+        if (!(e instanceof Conflict)) throw e
+        const latest = await api<Data>('me')
+        replace(latest)
+        if (attempt || !unchanged(base.scope, latest.scope, c))
+          throw Error(conflict)
+        current = latest
+      }
+    }
+  }
   async function submit() {
+    ++generation.current
+    reading.current = false
     busy(true)
     message('')
     try {
@@ -158,7 +265,7 @@ export function Online({
       await guard(async () => {
         await api('logout', {})
         if (!web) await SecureStore.deleteItemAsync(tokenKey)
-        set(null)
+        replace(null)
         setEmail('')
         setName('')
         toggle(false)
@@ -171,6 +278,12 @@ export function Online({
   const remote: Remote = {
     refresh,
     logout,
+    saveDraft: (profile, previous) =>
+      api(
+        'draft',
+        { profile, previous, space: account?.scope.space },
+        account?.scope.user,
+      ),
     ai: !!account?.ai,
     connect: (action, code) =>
       guard(async () => {
@@ -179,7 +292,7 @@ export function Online({
           { action, code },
           account?.scope.user,
         )
-        set({ scope: next.scope, revision: next.revision, ai: next.ai })
+        replace({ scope: next.scope, revision: next.revision, ai: next.ai })
         return next.code
       }),
   }
@@ -198,21 +311,9 @@ export function Online({
       ) : account ? (
         render(
           account.scope,
-          (c) =>
-            guard(async () => {
-              set(
-                await api<Data>(
-                  'command',
-                  {
-                    revision: account.revision,
-                    command: c,
-                  },
-                  account.scope.user,
-                ),
-              )
-            }),
+          (c) => guard(() => commit(c, account)),
           remote,
-          setup,
+          !account.scope.own.complete && (setup || !!account.scope.own.draft),
         )
       ) : (
         <ScrollView
@@ -288,9 +389,13 @@ export function Connection() {
     try {
       const result = await remote!.connect(
         a,
-        a === 'accept' ? answer.trim() : undefined,
+        a === 'accept' || a === 'decline' ? answer.trim() : undefined,
       )
       set(result ?? '')
+      if (a === 'decline') {
+        edit('')
+        alert('Invitation declined. No answers were shared.')
+      }
       ask(false)
       if (a === 'accept' || a === 'disconnect') go('Us')
     } catch (e) {
@@ -328,7 +433,7 @@ export function Connection() {
               accepts within 24 hours can see your selected profile answers.
               Review sharing before inviting.
             </T>
-            {invite && (
+            {invite && v.connection === 'pending' && (
               <Text
                 selectable
                 style={{ fontSize: 15, color: C.ink, fontFamily: 'Mono' }}
@@ -356,6 +461,9 @@ export function Connection() {
               join their start month and share your selected answers.
             </T>
             <Button on={() => action('accept')}>Accept invitation</Button>
+            <Link on={() => action('decline')}>
+              Decline and invalidate code
+            </Link>
           </Card>
         </>
       )}

@@ -88,6 +88,7 @@ export type Person = {
   plans: Plan[]
   skipped: number[]
   responses: Record<string, Feedback>
+  draft?: Profile
   complete: boolean
 }
 export type State = {
@@ -347,6 +348,7 @@ export function view(s: State, user: User, peer = other(user)) {
           })
       : []
   return {
+    space: undefined as string | undefined,
     user,
     name: user,
     partnerName: peer,
@@ -495,6 +497,7 @@ export function act(
       s.start = slotDate(c.date, 0)
       break
     case 'profile':
+      delete me.draft
       me.profile = c.profile
       me.share = c.share.filter((k) => c.profile[k]?.trim())
       me.complete = true

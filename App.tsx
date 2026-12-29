@@ -63,7 +63,10 @@ export default function App() {
           ) : (
             <Online
               render={(v, run, remote, setup) => (
-                <Shell key={v.user} {...{ v, run, remote, setup }} />
+                <Shell
+                  key={v.user + ':' + v.space}
+                  {...{ v, run, remote, setup }}
+                />
               )}
             />
           )
@@ -178,6 +181,7 @@ function Shell({
     if (error) scroll.current?.scrollTo({ y: 0, animated: true })
   }, [error])
   function back() {
+    void remote?.refresh()
     set((h) => (h.length > 1 ? h.slice(0, -1) : [{ screen: 'Today' }]))
   }
   useEffect(() => {
@@ -194,9 +198,22 @@ function Shell({
     else set((h) => [...h, next])
     alert('')
   }
+  // Preserve the original edit basis while background refreshes update the view.
+  const editor = useRef({ route, run })
+  if (editor.current.route !== route) editor.current = { route, run }
   async function send(c: Command) {
     try {
-      await run(c)
+      const submit = [
+        'Plan',
+        'Capture',
+        'Move',
+        'Feedback',
+        'Profile',
+        'Reveal',
+      ].includes(route.screen)
+        ? editor.current.run
+        : run
+      await submit(c)
       alert('')
       return true
     } catch (e) {

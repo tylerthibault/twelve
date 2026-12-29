@@ -48,6 +48,7 @@ export async function loadSpace(db: Db, uid: string) {
   }
   const scope = {
     ...view(state, uid, peer),
+    space: a.space as string,
     name: a.display_name as string,
     partnerName: (a.partner_name ?? 'your partner') as string,
   }

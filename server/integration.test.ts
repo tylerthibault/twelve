@@ -81,6 +81,26 @@ test('API with two partners and an outsider on a disposable database', async (t)
   })
   const plan = startPlan(0, 'unrevealed surprise', 'Gift', today())
   await command(a, { type: 'save', plan })
+  const pre = (await call('me', b)).scope
+  const d = { space: pre.space, profile: { Interests: 'Just a draft' } }
+  await call('draft', a, d, 409)
+  await call('draft', b, d)
+  await call('draft', b, d, 409)
+  assert.deepEqual((await call('me', b)).scope.own.draft, d.profile)
+  const invitation = async () =>
+    (await call('connect', a, { action: 'invite' })).code
+  const declined = await invitation()
+  await call('connect', b, { action: 'decline', code: declined })
+  await call('connect', c, { action: 'accept', code: declined }, 422)
+  const revoked = await invitation()
+  await call('connect', a, { action: 'revoke' })
+  await call('connect', b, { action: 'accept', code: revoked }, 422)
+  const expired = await invitation()
+  await pool.query(
+    "UPDATE accounts SET invite_expires=now()-interval '1 minute' WHERE id=$1",
+    [aid],
+  )
+  await call('connect', b, { action: 'accept', code: expired }, 422)
   const { code } = await call('connect', a, { action: 'invite' })
   await call('connect', a, { action: 'accept', code }, 422)
   await call('connect', b, { action: 'accept', code })

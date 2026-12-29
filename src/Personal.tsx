@@ -1,7 +1,7 @@
 import { VoiceAnswer } from './VoiceAnswer'
 import { allowed } from './features'
 import { Connection } from './Online'
-import React, { useState } from 'react'
+import React, { useState, useRef, useEffect } from 'react'
 import { View } from 'react-native'
 import {
   other,
@@ -43,14 +43,58 @@ const prompts = [
   'Is there anything you would prefer your partner to avoid planning?',
 ]
 function ProfileEditor() {
-  const { v, route, go, send } = useApp()
-  const [form, set] = useState(v.own.profile)
+  const { v, route, go, send, remote } = useApp()
+  const saved = useRef(v.own.draft)
+  const [form, set] = useState(v.own.draft ?? v.own.profile)
+  const [status, notify] = useState('')
+  const pending = useRef(Promise.resolve())
+  const active = !!remote && !!route.setup && !v.own.complete
+  function persist(value: Profile) {
+    const task = pending.current.then(async () => {
+      if (!remote || saved.current === value) return
+      await remote.saveDraft(value, saved.current)
+      saved.current = value
+    })
+    pending.current = task.catch(() => {})
+    return task
+  }
+  useEffect(() => {
+    if (!active || form === v.own.profile || form === saved.current) return
+    let current = true
+    notify('Saving draft…')
+    const timer = setTimeout(() => {
+      persist(form).then(
+        () => {
+          if (current) notify('Draft saved')
+        },
+        () => {
+          if (current)
+            notify(
+              'Draft not saved. Review your connection or changes on another device.',
+            )
+        },
+      )
+    }, 300)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [form, active])
   const [share, allow] = useState(v.own.share)
   const [mode, choose] = useState<'choose' | 'guided' | 'typed' | 'review'>(
-    route.setup ? 'choose' : 'typed',
+    route.setup && !v.own.draft ? 'choose' : 'typed',
   )
   const [step, move] = useState(0)
   async function save() {
+    if (active && Object.keys(form).length)
+      try {
+        await persist(form)
+      } catch {
+        notify(
+          'Draft not saved. Check your connection or reopen to compare changes.',
+        )
+        return
+      }
     if (await send({ type: 'profile', profile: form, share })) {
       if (route.setup && !v.partner) go('Start')
       else go('Us')
@@ -76,6 +120,7 @@ function ProfileEditor() {
       >
         {mode === 'review' ? 'Review and share' : 'What feels like you?'}
       </Title>
+      {!!status && <T>{status}</T>}
       {mode === 'choose' && (
         <>
           <Card>

@@ -5,7 +5,8 @@ import { randomBytes, createHash, scrypt, timingSafeEqual } from 'node:crypto'
 import { type Pool } from 'pg'
 import { z } from 'zod'
 import { transaction, type Db, Problem } from './db.ts'
-import { request, registration, credentials } from './validation.ts'
+import { isDeepStrictEqual } from 'node:util'
+import { draft, request, registration, credentials } from './validation.ts'
 import { dispatch, loadSpace } from './workspace.ts'
 import { aiRoute, configured } from './ai.ts'
 
@@ -176,6 +177,27 @@ export function createApp(pool: Pool, origin: string) {
   app.get('/api/me', async (req, res) => {
     res.json(await authorized(req, payload))
   })
+  app.post('/api/draft', async (req, res) => {
+    const d = draft.parse(req.body)
+    await authorized(req, async (db, id) => {
+      const { scope, space } = await loadSpace(db, id)
+      if (
+        space !== d.space ||
+        scope.own.complete ||
+        !isDeepStrictEqual(scope.own.draft, d.previous)
+      )
+        throw new Problem(
+          409,
+          'Draft changed elsewhere. Review the latest answers before saving.',
+        )
+      await db.query(
+        `INSERT INTO journals(owner_id,space,document) VALUES($1,$2,$3)
+ ON CONFLICT(owner_id,space) DO UPDATE SET document=excluded.document,updated_at=now()`,
+        [id, space, { ...scope.own, draft: d.profile }],
+      )
+    })
+    res.json({ ok: true })
+  })
   app.post('/api/command', async (req, res) => {
     const body = request.parse(req.body)
     const feature = required(body.command)
@@ -192,7 +214,7 @@ export function createApp(pool: Pool, origin: string) {
     const op = z
       .discriminatedUnion('action', [
         z.strictObject({
-          action: z.literal('accept'),
+          action: z.enum(['accept', 'decline']),
           code: z.string().trim().length(43),
         }),
         z.strictObject({ action: z.enum(['invite', 'disconnect', 'revoke']) }),
@@ -217,7 +239,7 @@ export function createApp(pool: Pool, origin: string) {
             [id, a.partner],
           )
         } else if (a.partner) throw new Problem(409, 'Already connected.')
-        else if (op.action === 'accept') {
+        else if (op.action === 'accept' || op.action === 'decline') {
           const {
             rows: [partner],
           } = await db.query(
@@ -225,10 +247,16 @@ export function createApp(pool: Pool, origin: string) {
             [digest(op.code), id],
           )
           if (!partner) throw new Problem(422, 'Invalid or expired invitation.')
-          await db.query(
-            `UPDATE accounts SET partner=CASE WHEN id=$1 THEN $2::uuid ELSE $1::uuid END, invite_digest=null,invite_expires=null,revision=revision+1,start_date=$3 WHERE id IN ($1,$2)`,
-            [id, partner.id, partner.start],
-          )
+          if (op.action === 'decline') {
+            await db.query(
+              'UPDATE accounts SET invite_digest=null,invite_expires=null,revision=revision+1 WHERE id=$1',
+              [partner.id],
+            )
+          } else
+            await db.query(
+              `UPDATE accounts SET partner=CASE WHEN id=$1 THEN $2::uuid ELSE $1::uuid END, invite_digest=null,invite_expires=null,revision=revision+1,start_date=$3 WHERE id IN ($1,$2)`,
+              [id, partner.id, partner.start],
+            )
         } else {
           if (op.action === 'invite') code = random()
           await db.query(

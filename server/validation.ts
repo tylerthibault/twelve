@@ -27,6 +27,11 @@ const plan = z.strictObject({
   tasks: z.array(task).max(80),
 })
 const field = z.enum(profileFields)
+export const draft = z.strictObject({
+  space: z.string().uuid(),
+  previous: z.partialRecord(field, text).optional(),
+  profile: z.partialRecord(field, text),
+})
 export const command = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('profile'),
