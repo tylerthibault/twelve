@@ -252,6 +252,9 @@ function Editor({ old }: { old?: Plan }) {
   function next() {
     if (!p.title.trim()) return alert('Give your gesture a short title.')
     if (!validDate(p.target)) return alert('Enter a date as YYYY-MM-DD.')
+    const deadline = p.details['Booking deadline (YYYY-MM-DD)']
+    if (deadline && (!validDate(deadline) || deadline > p.target))
+      return alert('Check the booking deadline before delivery.')
     if (busy) return alert('Select an open month.')
     const steps = auto
       ? prepare(p).map((t) => ({
@@ -291,12 +294,12 @@ function Editor({ old }: { old?: Plan }) {
           on={async () => {
             if (
               allowed('journey.plan') &&
-              (await send({ type: 'save', plan: p }))
+              (await send({ type: 'save', plan: { ...p, review: undefined } }))
             )
               go('Journey')
           }}
         >
-          Save plan
+          {p.review ? 'Confirm reviewed plan' : 'Save plan'}
         </Button>
         <Button tone="outline" on={() => (show(false), top())}>
           Back to details
@@ -491,7 +494,17 @@ export function Planning() {
         {p.title}
       </Title>
       <Private />
-      {p.given ? (
+      {p.review ? (
+        <Card>
+          <T>
+            Location changed on {p.review}. Check travel, venue, childcare,
+            contacts and unfinished steps before continuing.
+          </T>
+          <Button on={() => go('Plan', { slot: i, id: p.id })}>
+            Review logistics
+          </Button>
+        </Card>
+      ) : p.given ? (
         <Card>
           <T bold size={21}>
             {p.summary ? 'Shared summary' : 'Given, still private'}

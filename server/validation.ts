@@ -24,6 +24,7 @@ const plan = z.strictObject({
   details: z.record(z.string().max(160), text),
   ready: flag,
   paused: flag,
+  review: date.optional(),
   tasks: z.array(task).max(80),
 })
 const field = z.enum(profileFields)
@@ -36,12 +37,21 @@ export const command = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('profile'),
     profile: z.partialRecord(field, text),
-    share: z.array(field).max(4),
+    share: z.array(field).max(profileFields.length),
   }),
-  z.strictObject({ type: z.literal('start'), date }),
+  z.strictObject({ type: z.enum(['start', 'relocate']), date }),
   z.strictObject({
     type: z.literal('note'),
-    note: z.strictObject({ id, body: text, date, idea: flag, active: flag }),
+    note: z.strictObject({
+      id,
+      body: text,
+      date,
+      idea: flag,
+      active: flag,
+      local: flag.optional(),
+      corrected: date.optional(),
+      retired: date.optional(),
+    }),
   }),
   z.strictObject({ type: z.enum(['forget', 'cancel']), id }),
   z.strictObject({ type: z.literal('save'), plan }),

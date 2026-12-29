@@ -194,7 +194,7 @@ export function Welcome({ begin }: { begin: (sample: boolean) => void }) {
 }
 function upcoming(plans: Plan[]) {
   return plans
-    .filter((p) => !p.given && !p.paused && !p.ready)
+    .filter((p) => !p.given && !p.review && !p.paused && !p.ready)
     .flatMap((p) =>
       p.tasks
         .filter(
@@ -418,6 +418,17 @@ export function Home() {
             </T>
             <Meta>{pretty(today())} / Today</Meta>
           </Row>
+          {own.plans
+            .filter((p) => p.review)
+            .map((p) => (
+              <Card key={p.id}>
+                <Item
+                  title="Review after a move"
+                  hint={p.title}
+                  on={() => go('Checklist', { slot: p.slot })}
+                />
+              </Card>
+            ))}
           {v.connection !== 'linked' && (
             <Card>
               <Item

@@ -1,3 +1,4 @@
+import { providerContext } from './domain'
 import { unchanged } from './sync'
 import { allowed } from './features'
 import React, { useState, useEffect, useRef, type ReactNode } from 'react'
@@ -40,6 +41,7 @@ export type AIResponse = {
 }
 type Action = 'decline' | 'invite' | 'revoke' | 'accept' | 'disconnect'
 export type Remote = {
+  revision: number
   mail: boolean
   verified: boolean
   clear: () => Promise<void>
@@ -296,6 +298,7 @@ export function Online({
         account?.scope.user,
       ),
     ai: !!account?.ai,
+    revision: account?.revision ?? 0,
     verified: !!account?.verified,
     mail: !!account?.mail,
     clear: async () => {
@@ -505,6 +508,11 @@ export function Assistant({
     [loading, busy] = useState(false)
   if (!remote?.ai || !allowed(title === undefined ? 'ideas.ai' : 'planning.ai'))
     return null
+  const preview = providerContext(v, {
+    slot,
+    title,
+    task: title === undefined ? 'ideas' : 'questions',
+  })
   async function run() {
     if (!confirmed) return confirm(true)
     busy(true)
@@ -518,6 +526,7 @@ export function Assistant({
             title,
             requestId: Crypto.randomUUID(),
             consent: true,
+            revision: remote!.revision,
           },
           v.user,
         ),
@@ -534,10 +543,13 @@ export function Assistant({
       <Meta>Optional / AI</Meta>
       {confirmed && (
         <T>
-          This sends the theme, the gesture title if entered, excerpts from your
-          two most recent active observations, and the dates and categories of
-          up to two past gestures to OpenAI. Review your journal before
-          continuing.
+          Send these details to OpenAI once?{'\n'}
+          {preview.theme.join(' · ')}
+          {'\n'}
+          {title ? title + '\n' : ''}
+          {preview.observations.map((o) => o.date + ' · ' + o.text + '\n')}
+          {preview.history.map((h) => h.date + ' · ' + h.kind + '\n')}
+          Partner profile and feedback stay in Twelve.
         </T>
       )}
       <Button tone="outline" disabled={loading} on={run}>

@@ -41,6 +41,9 @@ const prompts = [
   'What tiny treat makes a long day a little better?',
   'When did you last feel really cared for? What did your partner do?',
   'Is there anything you would prefer your partner to avoid planning?',
+  'When in an ordinary week do you most welcome a little time together?',
+  'What kind of care feels welcome now, from practical help to words or affection?',
+  'What is something new you would enjoy trying together?',
 ]
 function ProfileEditor() {
   const { v, route, go, send, remote } = useApp()
@@ -85,6 +88,15 @@ function ProfileEditor() {
     route.setup && !v.own.draft ? 'choose' : 'typed',
   )
   const [step, move] = useState(0)
+  const answer = form[profileFields[step]]?.trim()
+  const follow =
+    answer && answer.length < 35
+      ? [
+          'What do you enjoy most about that activity?',
+          'Is there a particular time or place that makes it special?',
+          'What part of that moment mattered most?',
+        ][step]
+      : undefined
   async function save() {
     if (active && Object.keys(form).length)
       try {
@@ -140,7 +152,9 @@ function ProfileEditor() {
       )}
       {mode === 'typed' && (
         <>
-          <Card>{profileFields.map(field)}</Card>
+          <Card>{profileFields.slice(0, 4).map(field)}</Card>
+          <Section>Optional details</Section>
+          <Card>{profileFields.slice(4).map((k, i) => field(k, i + 4))}</Card>
           <Button on={() => choose('review')} tone="gold">
             Review sharing
           </Button>
@@ -150,12 +164,15 @@ function ProfileEditor() {
       {mode === 'guided' && (
         <>
           <Card>
-            <Meta>Guided interview / {step + 1} of 4</Meta>
+            <Meta>
+              Guided interview / {step + 1} of {profileFields.length}
+            </Meta>
             {field(profileFields[step], step)}
+            {follow && <T>{follow}</T>}
             {allowed('profile.dictation') && (
               <VoiceAnswer
                 key={step}
-                prompt={prompts[step]}
+                prompt={follow ?? prompts[step]}
                 onAnswer={(text) =>
                   set((previous) => ({
                     ...previous,
@@ -167,10 +184,14 @@ function ProfileEditor() {
               />
             )}
             <Button
-              on={() => (step === 3 ? choose('review') : move(step + 1))}
+              on={() =>
+                step === profileFields.length - 1
+                  ? choose('review')
+                  : move(step + 1)
+              }
               tone="gold"
             >
-              {step === 3
+              {step === profileFields.length - 1
                 ? 'Review sharing'
                 : form[profileFields[step]]
                   ? 'Continue'
@@ -314,6 +335,11 @@ function Capture() {
       {!n.idea && (
         <Check value={n.active} on={() => set({ ...n, active: !n.active })}>
           Use this observation for my idea prompts
+        </Check>
+      )}
+      {!n.idea && (
+        <Check value={!!n.local} on={() => set({ ...n, local: !n.local })}>
+          Depends on where we live
         </Check>
       )}
       <Button
@@ -617,6 +643,26 @@ export function Personal() {
             What Twelve remembers
           </Title>
           <Private />
+          <Card>
+            <Section>Moved recently?</Section>
+            <T>
+              Retire location-dependent observations and flag upcoming outings
+              and local shopping for review. Completed memories stay intact.
+            </T>
+            <Button
+              tone="outline"
+              on={async () => {
+                if (!confirm) return ask(true)
+                if (await send({ type: 'relocate', date: today() })) {
+                  ask(false)
+                  alert('Location review recorded.')
+                }
+              }}
+            >
+              {confirm ? 'Confirm move' : 'Review after a move'}
+            </Button>
+            {confirm && <Link on={() => ask(false)}>Cancel</Link>}
+          </Card>
           <Section>Private observations</Section>
           {v.own.notes
             .filter((n) => !n.idea)
@@ -626,6 +672,9 @@ export function Personal() {
                   {n.date} · {n.active ? 'Current' : 'Outdated'}
                 </Meta>
                 <T>{n.body}</T>
+                {n.local && <Meta>Location dependent</Meta>}
+                {n.corrected && <Meta>Corrected {n.corrected}</Meta>}
+                {n.retired && <Meta>Retired {n.retired}</Meta>}
                 <Check
                   value={n.active}
                   on={() =>

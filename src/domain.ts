@@ -60,6 +60,7 @@ export type Plan = {
   paused: boolean
   given?: string
   summary?: string
+  review?: string
 }
 export type Note = {
   id: string
@@ -67,12 +68,18 @@ export type Note = {
   date: string
   idea: boolean
   active: boolean
+  local?: boolean
+  corrected?: string
+  retired?: string
 }
 export const profileFields = [
   'Interests',
   'Little favorites',
   'Feeling cared for',
   'Things to avoid',
+  'Everyday rhythms',
+  'Ways to feel loved',
+  'Something to try',
 ] as const
 export type Profile = Partial<Record<(typeof profileFields)[number], string>>
 export type Feedback = {
@@ -173,6 +180,11 @@ export function questions(p: Plan) {
         'Food or supplies',
         'Care or transport',
         'Budget',
+        ...(/night out|friends|party|dinner|concert|restaurant|tickets/i.test(
+          p.title,
+        )
+          ? ['Reservation', 'Booking deadline (YYYY-MM-DD)']
+          : []),
       ]
     case 'Act of care':
       return ['What would help', 'Supplies']
@@ -201,6 +213,15 @@ export function prepare(p: Plan): Task[] {
         14,
         0,
       )
+      if (d.Reservation) {
+        add('Reserve ' + d.Reservation, 12, 1)
+        const deadline = d['Booking deadline (YYYY-MM-DD)']
+        if (deadline && validDate(deadline) && deadline <= p.target) {
+          result[2].due = deadline
+          if (result[1].due > deadline) result[1].due = deadline
+          if (result[0].due > deadline) result[0].due = deadline
+        }
+      }
       if (d['Care or transport'])
         add('Arrange ' + d['Care or transport'], 10, 0)
       if (d['Food or supplies']) add('Pick up ' + d['Food or supplies'], 1, 1)
@@ -313,17 +334,19 @@ export function seed(now: string, sample: boolean): State {
   }
 }
 export const status = (p: Plan) =>
-  p.given
-    ? p.summary
-      ? 'Revealed'
-      : 'Given'
-    : p.paused
-      ? 'Paused'
-      : p.ready
-        ? 'Ready'
-        : p.tasks.some((t) => t.done)
-          ? 'Preparing'
-          : 'Planned'
+  p.review
+    ? 'Review logistics'
+    : p.given
+      ? p.summary
+        ? 'Revealed'
+        : 'Given'
+      : p.paused
+        ? 'Paused'
+        : p.ready
+          ? 'Ready'
+          : p.tasks.some((t) => t.done)
+            ? 'Preparing'
+            : 'Planned'
 export function view(s: State, user: User, peer = other(user)) {
   const own = s.people[user],
     theirs = s.people[peer],
@@ -364,14 +387,53 @@ export function view(s: State, user: User, peer = other(user)) {
 export type Scope = ReturnType<typeof view>
 export function suggest(v: Scope, slot: number) {
   const ideas: { title: string; kind: Kind; why: string }[] = []
-  const f = [...v.sent]
+  const active = v.own.notes.filter((n) => n.active && !n.idea)
+  const friends = active.find((n) => /miss.*friend|friend.*miss/i.test(n.body))
+  const recent = v.own.plans
+    .filter((p) => p.given)
+    .sort((a, b) => b.given!.localeCompare(a.given!))[0]
+  if (
+    friends &&
+    !/call/i.test(recent?.title ?? '') &&
+    !/call/i.test(v.partner?.['Things to avoid'] ?? '')
+  ) {
+    ideas.push({
+      title: 'Take care of an evening chore so they can call a friend',
+      kind: 'Act of care',
+      why:
+        'Your observation · ' +
+        friends.body +
+        ' · No cost' +
+        (recent ? ' · A change from ' + recent.title : ''),
+    })
+  }
+  const care =
+    v.partner?.['Ways to feel loved'] || v.partner?.['Feeling cared for']
+  if (care)
+    ideas.push({
+      title: 'Write down a time they helped you feel understood',
+      kind: 'Words',
+      why: 'Shared example of care · ' + care,
+    })
+  const wish = v.partner?.['Something to try']
+  if (wish)
+    ideas.push({
+      title: 'Make space to try ' + wish,
+      kind: 'Experience',
+      why: 'Shared wish · ' + wish,
+    })
+  const reaction = [...v.sent]
     .sort((a, b) => b.date.localeCompare(a.date))
-    .find((r) => r.feedback?.learn && r.feedback.note)?.feedback
+    .find((r) => r.feedback?.learn && r.feedback.note)
+  const f = reaction?.feedback
   if (f)
     ideas.push({
-      title: 'Build on what felt special with a new shared ritual',
+      title:
+        f.rating && f.rating <= 2
+          ? 'Try a different approach and ask what would feel better'
+          : 'Build on what felt special with a new shared ritual',
       kind: 'Experience',
-      why: 'Partner feedback · ' + f.note,
+      why: 'Partner feedback · ' + reaction!.date + ' · ' + f.note,
     })
   const interest = v.partner?.Interests
   if (interest)
@@ -385,7 +447,11 @@ export function suggest(v: Scope, slot: number) {
     ideas.push({
       title: 'Make time for something they mentioned',
       kind: 'Act of care',
-      why: 'Your observation · ' + note.body,
+      why:
+        'Your observation · ' +
+        (note.corrected ?? note.date) +
+        ' · ' +
+        note.body,
     })
   const favorite = v.partner?.['Little favorites']
   if (favorite)
@@ -411,12 +477,22 @@ export function suggest(v: Scope, slot: number) {
       why: 'Choose a spot they return to.',
     },
   )
-  return ideas
+  const avoid =
+    v.partner?.['Things to avoid']
+      ?.toLowerCase()
+      .split(/[^a-z]+/)
+      .filter((w) => w.length >= 4) ?? []
+  return ideas.filter(
+    (a) =>
+      a.title !== recent?.title &&
+      !avoid.some((w) => a.title.toLowerCase().includes(w)),
+  )
 }
 
 export type Command =
   | { type: 'invite' | 'accept' | 'disconnect' | 'decline' }
   | { type: 'profile'; profile: Profile; share: (keyof Profile)[] }
+  | { type: 'relocate'; date: string }
   | { type: 'start'; date: string }
   | { type: 'note'; note: Note }
   | { type: 'forget'; id: string }
@@ -502,10 +578,37 @@ export function act(
       me.share = c.share.filter((k) => c.profile[k]?.trim())
       me.complete = true
       break
-    case 'note':
-      check(c.note.body.trim(), 'Write a few words first.')
-      me.notes = [c.note, ...me.notes.filter((n) => n.id !== c.note.id)]
+    case 'relocate':
+      check(validDate(c.date))
+      for (const n of me.notes)
+        if (n.local && n.active) {
+          n.active = false
+          n.retired = c.date
+        }
+      for (const p of me.plans)
+        if (
+          !p.given &&
+          (p.kind === 'Experience' ||
+            p.details.Shop ||
+            p.details['Where to find or make it'])
+        ) {
+          p.review = c.date
+          p.ready = false
+        }
       break
+    case 'note': {
+      const prior = me.notes.find((n) => n.id === c.note.id)
+      check(c.note.body.trim(), 'Write a few words first.')
+      const next = {
+        ...c.note,
+        date: prior?.date ?? c.note.date,
+        corrected:
+          prior && prior.body !== c.note.body ? today() : prior?.corrected,
+        retired: c.note.active ? undefined : (prior?.retired ?? today()),
+      }
+      me.notes = [next, ...me.notes.filter((n) => n.id !== c.note.id)]
+      break
+    }
     case 'forget':
       me.notes = me.notes.filter((n) => n.id !== c.id)
       break
@@ -566,6 +669,7 @@ export function act(
         break
       }
       check(!p.given)
+      if (c.type === 'give') check(!p.review, 'Review logistics first.')
       if (c.type === 'move') {
         Object.assign(p, reviewMove(p, c.date))
         validateTasks(p)
@@ -579,4 +683,25 @@ export function act(
     }
   }
   return s
+}
+
+export function providerContext(
+  v: Scope,
+  a: { task: string; slot: number; title?: string },
+) {
+  return {
+    task: a.task,
+    theme: program.steps[a.slot],
+    idea: a.title,
+    // Do not export the other person's profile or feedback without separate provider consent.
+    observations: v.own.notes
+      .filter((n) => n.active && !n.idea)
+      .slice(0, 2)
+      .map((n) => ({ date: n.date, text: n.body.slice(0, 200) })),
+    history: v.own.plans
+      .filter((p) => p.given)
+      .sort((a, b) => b.given!.localeCompare(a.given!))
+      .slice(0, 2)
+      .map((p) => ({ date: p.given, kind: p.kind })),
+  }
 }

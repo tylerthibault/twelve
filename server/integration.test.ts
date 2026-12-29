@@ -151,6 +151,7 @@ test('API with two partners and an outsider on a disposable database', async (t)
     task: 'ideas',
     slot: 1,
     consent: true,
+    revision: (await call('me', a)).revision,
   }
   await call('ai', a, input, 503)
   const asA = <T>(fn: (db: Db, id: string) => Promise<T>) =>
@@ -190,6 +191,11 @@ test('API with two partners and an outsider on a disposable database', async (t)
       }
     },
   }
+  await assert.rejects(
+    () => aiRoute({ ...input, revision: input.revision - 1 }, asA, fake),
+    /Details changed/,
+  )
+  await assert.rejects(() => aiRoute({ ...input, consent: false }, asA, fake))
   await aiRoute(input, asA, fake)
   await assert.rejects(() => aiRoute(input, asA, fake), /Already requested/)
   process.env.AI_USER_MONTHLY_MICROS = '10'

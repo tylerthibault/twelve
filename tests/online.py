@@ -35,6 +35,11 @@ try:
             p.set_default_timeout(15000)
             p.on("pageerror",lambda e:errors.append(str(e)))
             p.on("response",lambda r:print(r.status,r.url.split("/")[-1]) if r.status>=400 and r.status!=401 else None)
+            if person=="Jamie":
+                p.add_init_script("""window.SpeechRecognition=class {
+                   start(){setTimeout(()=>{this.onresult?.({results:[[{transcript:'Painting'}]]});this.onend?.()},40)}
+                   abort(){} stop(){this.onend?.()}
+                }""")
             p.goto(base,wait_until="domcontentloaded")
             press(p,"Create an account")
             fill(p,"First name",person)
@@ -42,7 +47,15 @@ try:
             passwords[person]=secrets.token_hex(20)
             fill(p,"Password",passwords[person])
             press(p,"Create account")
-            press(p,"Typed questionnaire")
+            if person=="Jamie":
+                press(p,"Guided conversation")
+                press(p,"Allow and dictate reply")
+                press(p,"Use this answer")
+                p.get_by_text("What do you enjoy most about that activity?",exact=True).wait_for()
+                press(p,"See all questions")
+                assert p.get_by_label("What would you happily spend a free afternoon doing?").input_value()=="Painting"
+            else:
+                press(p,"Typed questionnaire")
             fill(p,"What would you happily spend a free afternoon doing?","Painting")
             if person=="Casey":
                 p.get_by_text("Draft saved",exact=True).wait_for()
@@ -119,6 +132,35 @@ try:
           headers:{'Content-Type':'application/json','X-Twelve':'1','X-Twelve-Viewer':'old-viewer'},
           body:JSON.stringify({action:'disconnect'})})).status""")
         assert stale==409
+        press(a,"Today")
+        press(a,"Log observation")
+        fill(a,"Observation","Old local gallery")
+        press(a,"Depends on where we live")
+        press(a,"Save observation")
+        a.get_by_text("Old local gallery",exact=True).wait_for()
+        press(a,"Journey")
+        press(a,"02 Make the day lighter")
+        press(a,"Create my own gesture")
+        fill(a,"Gesture","Friends night out")
+        press(a,"Experience")
+        fill(a,"Reservation","Gallery")
+        press(a,"Review action plan")
+        press(a,"Save plan")
+        press(a,"02 Make the day lighter")
+        press(a,"Us")
+        press(a,"What Twelve remembers")
+        press(a,"Review after a move")
+        press(a,"Confirm move")
+        a.get_by_text(re.compile("Retired ",re.I)).first.wait_for()
+        assert not state(a)["own"]["notes"][0]["active"]
+        press(a,"Today")
+        press(a,"Review after a move")
+        press(a,"Review logistics")
+        press(a,"Review action plan")
+        press(a,"Confirm reviewed plan")
+        press(a,"02 Make the day lighter")
+        assert not plan().get("review")
+        press(a,"Us")
         press(a,"Account")
         a.get_by_text("Email delivery is off.",exact=False).first.wait_for()
         fill(a,"Current password",passwords["Casey"])

@@ -10,9 +10,9 @@ Working branch only. Keep production registration closed, one private PostgreSQL
 - [x] Verify email, reset password, export own data and explicitly delete with reauthentication.
 
 ## 2 · Personalization
-- [ ] Editable preferences, optional voice and typed fallback
-- [ ] Permission-aware ideas, dated memory corrections and relocation review
-- [ ] Adaptive logistics, deadlines and bounded provider use with fixtures
+- [x] Editable preferences, optional voice and typed fallback
+- [x] Permission-aware ideas, dated memory corrections and relocation review
+- [x] Adaptive logistics, deadlines and bounded provider use with fixtures
 
 ## 3 · Launch features
 - [ ] Discreet opt-in reminder scheduling and delivery controls

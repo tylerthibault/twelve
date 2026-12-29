@@ -1,107 +1,89 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Platform } from 'react-native'
+import { AppState, Platform } from 'react-native'
 import { Button, Link, Stack, T } from './ui'
+import { browserVoice, type InterviewVoice, type VoiceTurn } from './voice'
 
-type Recognition = {
-  start(): void
-  stop(): void
-  abort(): void
-  lang: string
-  onresult:
-    | ((event: {
-        results: ArrayLike<ArrayLike<{ transcript: string }>>
-      }) => void)
-    | null
-  onerror: (() => void) | null
-  onend: (() => void) | null
-}
-type SpeechWindow = {
-  SpeechRecognition?: new () => Recognition
-  webkitSpeechRecognition?: new () => Recognition
-}
 export function VoiceAnswer({
   prompt,
   onAnswer,
+  provider,
 }: {
   prompt: string
   onAnswer: (text: string) => void
+  provider?: InterviewVoice
 }) {
+  const [voice] = useState(
+    () => provider ?? (Platform.OS === 'web' ? browserVoice() : undefined),
+  )
+  const active = useRef<VoiceTurn | null>(null)
   const [listening, listen] = useState(false),
     [error, fail] = useState(false)
-  const active = useRef<Recognition | null>(null)
-  const w =
-    Platform.OS === 'web' && typeof window !== 'undefined'
-      ? (window as SpeechWindow)
-      : null
-  const Recognition = w?.SpeechRecognition ?? w?.webkitSpeechRecognition
-  useEffect(
-    () => () => {
-      const r = active.current
-      if (r) {
-        r.onresult = null
-        r.onend = null
-        r.onerror = null
-        r.abort()
-      }
-      if (w) window.speechSynthesis?.cancel()
-    },
-    [],
-  )
-  if (!Recognition || !w)
-    return (
-      <T size={14}>
-        Type your answer or use your keyboard’s dictation if available.
-      </T>
-    )
-  function start() {
-    if (listening) {
-      active.current?.stop()
-      return
+  const [transcript, review] = useState('')
+  useEffect(() => {
+    function cancel() {
+      active.current?.cancel()
+      active.current = null
+      voice?.interrupt()
     }
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s !== 'active') {
+        cancel()
+        listen(false)
+      }
+    })
+    return () => {
+      sub.remove()
+      cancel()
+    }
+  }, [voice])
+  if (!voice)
+    return (
+      <T>Type your answer or use your keyboard’s dictation if available.</T>
+    )
+  function toggle() {
     try {
-      window.speechSynthesis?.cancel()
-      const r = new Recognition!()
-      active.current = r
-      r.lang = 'en-US'
-      r.onresult = (e) => {
-        if (r === active.current) onAnswer(e.results[0][0].transcript)
+      if (active.current) {
+        active.current.stop()
+        return
       }
-      r.onerror = () => {
-        fail(true)
-        listen(false)
-      }
-      r.onend = () => {
-        listen(false)
-        active.current = null
-      }
-      fail(false)
       listen(true)
-      r.start()
+      fail(false)
+      active.current = voice!.listen(review, (failed) => {
+        active.current = null
+        listen(false)
+        fail(failed)
+      })
     } catch {
+      active.current = null
       fail(true)
       listen(false)
     }
   }
   return (
     <Stack gap={8}>
-      {!!window.speechSynthesis && (
-        <Link
-          on={() => {
-            window.speechSynthesis.cancel()
-            window.speechSynthesis.speak(new SpeechSynthesisUtterance(prompt))
-          }}
-        >
-          Read question aloud
-        </Link>
-      )}
+      <Link on={() => voice.speak(prompt)}>Read question aloud</Link>
       <T size={14}>
-        Optional dictation uses your browser’s speech service, which may process
-        audio externally. Only speak for yourself. Review the text before
-        saving. Twelve does not store audio.
+        Optional speech may send audio to your browser’s speech service. Speak
+        only for yourself. Twelve saves no audio. Review the text before adding
+        it to your private draft.
       </T>
-      <Button tone="outline" on={start}>
+      <Button tone="outline" on={toggle}>
         {listening ? 'Listening · Stop' : 'Allow and dictate reply'}
       </Button>
+      {!!transcript && (
+        <>
+          <T>{transcript}</T>
+          <Button
+            on={() => {
+              onAnswer(transcript)
+              review('')
+            }}
+          >
+            Use this answer
+          </Button>
+          <Link on={() => review('')}>Discard transcript</Link>
+        </>
+      )}
       {error && <T>Dictation unavailable. You can still type your answer.</T>}
     </Stack>
   )
