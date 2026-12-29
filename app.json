@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "Twelve",
+    "slug": "twelve-journey",
+    "version": "0.1.0",
+    "userInterfaceStyle": "light",
+    "web": { "bundler": "metro" },
+    "ios": { "supportsTablet": true },
+    "android": { "edgeToEdgeEnabled": true }
+  }
+}
