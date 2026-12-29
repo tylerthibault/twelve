@@ -1,3 +1,4 @@
+import { runtimePool } from './runtime.ts'
 import { createApp } from './api.ts'
 import { poolFor, migrate, verifyRole } from './db.ts'
 if (process.argv[2] === 'migrate') {
@@ -8,9 +9,11 @@ if (process.argv[2] === 'migrate') {
     await pool.end()
   }
 } else {
-  const pool = poolFor(process.env.DATABASE_URL)
+  const pool = runtimePool()
   await verifyRole(pool)
   const port = Number(process.env.PORT || 4000)
+  if (process.env.NODE_ENV === 'production' && !process.env.APP_ORIGIN)
+    throw Error('APP_ORIGIN is required in production')
   const app = createApp(
     pool,
     process.env.APP_ORIGIN || 'http://localhost:' + port,

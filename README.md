@@ -4,6 +4,24 @@ A monthly practice for two romantic partners. Notice something, plan a gesture, 
 
 The Expo client and TypeScript API live together. **The default web build uses real accounts and PostgreSQL.** For a quick look without a database, choose the separate demo below. This is early development software. Use synthetic information until the remaining security and account lifecycle work is complete.
 
+## Coolify with one private database
+
+Use **one Git-based Docker Compose application**. A Dockerfile build alone expects an existing database. The Compose stack builds the web/API, a short-lived migration job and one private PostgreSQL 17 service. This path creates a new installation. Do not point it at a pre-existing database or manually bind it to an existing volume.
+
+1. If replacing a failed Dockerfile app, stop it, disable its automatic deployments and detach its public domain. Save without deleting that resource, any database or any volumes. Keep your existing DNS.
+2. In the same project and environment choose **New resource → Public repository**, check the repository URL, and select branch `main`. Choose **Docker Compose** as build strategy. Use base directory `/` and Compose location `/docker-compose.yml`. Save and load the definition. Do not use a raw Compose paste, as the build contexts need the repository.
+3. Under Environment Variables, set `APP_ORIGIN` to the exact external HTTPS origin, e.g. `https://twelve.example.org` (no trailing slash or internal port). Keep `ALLOW_REGISTRATION=false`. Coolify should generate `SERVICE_PASSWORD_64_TWELVE` once for the runtime role. If your version leaves it empty, generate and save a unique 64-character alphanumeric value with a password manager before first deployment. Preserve it across deployments. Do not add database URLs or admin credentials to the resource.
+4. In **Domains** route only **app** to `https://twelve.example.org:4000`, substituting your hostname. The suffix selects internal port 4000. If your UI has a separate internal port field, enter 4000 there. Leave host port mappings empty. No domain or published port for db or migrate. Keep the default proxy network setting.
+5. Deploy. Expect db healthy, migrate exiting once with status 0 after “Twelve migrations and runtime access verified.”, then app healthy. Open `https://twelve.example.org/health` and the sign-in page over normal HTTPS. New account creation is closed until the operator explicitly opens it. Leave registration closed on public installations pending abuse and account lifecycle controls.
+
+**How it starts.** PostgreSQL generates an administrator password only on first creation. Its private credential volume is mounted read-only by the migration job and never mounted on app. The migration job creates a restricted login if absent, checks the saved password before upgrades, applies checksummed migrations under a lock and grants the runtime group. Startup waits for PostgreSQL readiness and successful migration. App and db restart unless stopped. Use **Redeploy** on the same Compose resource for updates. A direct container restart alone does not rerun migrations.
+
+**Recovery.** Preserve both project-scoped volumes (`twelve-data` and `twelve-admin`) and the saved runtime password. Take verified PostgreSQL backups and protect the matching credential backup independently. Never reset volumes to clear a deployment error. A bootstrap error 28P01 means authentication failed. Check that the original credentials and matching volumes were retained. If a stack already has records, plan a separate backup and restore operation before changing resources. Roll back code only after checking schema compatibility.
+
+**Local verification.** Run `npm ci`, `npm run typecheck`, `npm test`, and `npm run build`. Run `python3 tests/deployment.py` as a non-root user with PostgreSQL 17 tools (initdb and pg_ctl) on PATH. It creates a temporary loopback-only cluster, checks permissions and persistence, and deliberately checks a rejected password. For Compose, set the required origin and runtime password locally and run `docker compose config --quiet`. This validates configuration without printing secrets. The Docker daemon and Coolify proxy need a separate live smoke test.
+
+See [Coolify Compose configuration and domain routing](https://coolify.io/docs/applications/builds/docker-compose) and [Docker Compose startup order](https://docs.docker.com/compose/how-tos/startup-order/).
+
 ## Try the local demo
 
 Use Node 24 LTS and npm on macOS or Linux. From the repository root, run
