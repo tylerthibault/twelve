@@ -252,7 +252,7 @@ export function createApp(
           const {
             rows: [partner],
           } = await db.query(
-            'SELECT id,start_date::text AS start FROM accounts WHERE invite_digest=$1 AND invite_expires>now() AND partner IS NULL AND id<>$2 FOR UPDATE',
+            'SELECT id,program_version,start_date::text AS start FROM accounts WHERE invite_digest=$1 AND invite_expires>now() AND partner IS NULL AND id<>$2 FOR UPDATE',
             [digest(op.code), id],
           )
           if (!partner) throw new Problem(422, 'Invalid or expired invitation.')
@@ -263,8 +263,8 @@ export function createApp(
             )
           } else
             await db.query(
-              `UPDATE accounts SET partner=CASE WHEN id=$1 THEN $2::uuid ELSE $1::uuid END, invite_digest=null,invite_expires=null,revision=revision+1,start_date=$3 WHERE id IN ($1,$2)`,
-              [id, partner.id, partner.start],
+              `UPDATE accounts SET partner=CASE WHEN id=$1 THEN $2::uuid ELSE $1::uuid END, invite_digest=null,invite_expires=null,revision=revision+1,start_date=$3,program_version=$4 WHERE id IN ($1,$2)`,
+              [id, partner.id, partner.start, partner.program_version],
             )
         } else {
           if (op.action === 'invite') code = random()

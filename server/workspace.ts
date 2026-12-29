@@ -5,6 +5,7 @@ import {
   type Person,
   type State,
   type Plan,
+  type Program,
 } from '../src/domain.ts'
 import { Problem, type Db } from './db.ts'
 export const blank = (): Person => ({
@@ -20,10 +21,10 @@ export async function loadSpace(db: Db, uid: string) {
   const {
     rows: [a],
   } = await db.query(
-    `SELECT a.id,a.verified_at,a.space,a.revision,a.display_name,a.partner,a.start_date::text AS start,
+    `SELECT a.program_version,pv.content,a.id,a.verified_at,a.space,a.revision,a.display_name,a.partner,a.start_date::text AS start,
  a.invite_expires>now() AS pending,b.display_name AS partner_name,j.document,
  p.profile,p.reveals,p.reactions
- FROM accounts a LEFT JOIN journals j ON j.owner_id=a.id AND j.space=a.space
+ FROM accounts a JOIN program_versions pv ON pv.version=a.program_version LEFT JOIN journals j ON j.owner_id=a.id AND j.space=a.space
  LEFT JOIN accounts b ON a.partner=b.id AND b.partner=a.id
  LEFT JOIN publications p ON p.owner_id=b.id AND p.space=b.space
  WHERE a.id=$1 FOR UPDATE OF a`,
@@ -48,6 +49,7 @@ export async function loadSpace(db: Db, uid: string) {
   }
   const scope = {
     ...view(state, uid, peer),
+    program: { ...a.content, version: a.program_version } as Program,
     space: a.space as string,
     name: a.display_name as string,
     partnerName: (a.partner_name ?? 'your partner') as string,

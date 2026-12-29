@@ -23,7 +23,6 @@ import {
   startPlan,
   pretty,
   slotDate,
-  program,
   prepare,
   today,
   shift,
@@ -235,7 +234,7 @@ function Editor({ old }: { old?: Plan }) {
   const [p, set] = useState(() => {
     const i =
       route.slot ??
-      [...program.steps.keys()].find(
+      [...v.program.steps.keys()].find(
         (j) => j >= slot && !v.own.plans.some((a) => a.slot === j),
       ) ??
       slot
@@ -310,7 +309,7 @@ function Editor({ old }: { old?: Plan }) {
     <>
       <Title
         label={old ? 'Edit plan' : 'Plan a gesture'}
-        hint={program.steps[p.slot][1]}
+        hint={v.program.steps[p.slot][1]}
       >
         {old ? 'Refine the details' : 'Make it yours.'}
       </Title>
@@ -343,7 +342,7 @@ function Editor({ old }: { old?: Plan }) {
       <Stack gap={9}>
         <Meta>Journey month · {pretty(slotDate(v.start, p.slot), true)}</Meta>
         <Row wrap gap={6}>
-          {program.steps.map((_, i) => {
+          {v.program.steps.map((_, i) => {
             const taken = v.own.plans.some((a) => a.slot === i && a.id !== p.id)
             return !taken ? (
               <Chip

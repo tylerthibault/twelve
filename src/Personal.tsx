@@ -6,7 +6,6 @@ import { View } from 'react-native'
 import {
   other,
   profileFields,
-  program,
   slotDate,
   pretty,
   today,
@@ -548,7 +547,7 @@ export function Personal() {
             label="Your guided journey"
             hint="One prompt a month. Start where you are, with room to skip or change things."
           >
-            {program.name}
+            {v.program.name}
           </Title>
           <Field label="Start month (YYYY-MM)" value={month} set={setMonth} />
           <Button
@@ -715,9 +714,9 @@ export function Personal() {
           <Columns>
             <Stack>
               <Card style={{ backgroundColor: C.ink, borderColor: C.ink }}>
-                <Meta color={C.gold}>Guided program / 01</Meta>
+                <Meta color={C.gold}>Guided program / {v.program.version}</Meta>
                 <T size={29} bold color={C.white}>
-                  {program.name}
+                  {v.program.name}
                 </T>
                 <T color={C.paper}>
                   {pretty(v.start, true)} —{' '}

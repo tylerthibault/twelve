@@ -38,6 +38,13 @@ export const program = {
     ],
   ],
 } as const
+export type Program = {
+  id: string
+  name: string
+  version: number
+  purpose?: string
+  steps: ReadonlyArray<readonly [string, string]>
+}
 export type User = string
 export const other = (x: User): User => (x === 'Alex' ? 'Sam' : 'Alex')
 export type Kind = 'Gift' | 'Experience' | 'Act of care' | 'Words'
@@ -371,6 +378,7 @@ export function view(s: State, user: User, peer = other(user)) {
           })
       : []
   return {
+    program: program as Program,
     space: undefined as string | undefined,
     user,
     name: user,
@@ -464,7 +472,7 @@ export function suggest(v: Scope, slot: number) {
     {
       title: 'Write a note about a small thing you noticed',
       kind: 'Words',
-      why: program.steps[slot][1],
+      why: v.program.steps[slot][1],
     },
     {
       title: 'Take over a task for an evening',
@@ -691,7 +699,7 @@ export function providerContext(
 ) {
   return {
     task: a.task,
-    theme: program.steps[a.slot],
+    theme: v.program.steps[a.slot],
     idea: a.title,
     // Do not export the other person's profile or feedback without separate provider consent.
     observations: v.own.notes
