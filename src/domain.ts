@@ -1,3 +1,4 @@
+import type { Preferences } from './preferences.ts'
 export const program = {
   id: 'year-of-knowing',
   version: 1,
@@ -102,6 +103,7 @@ export type Person = {
   plans: Plan[]
   skipped: number[]
   responses: Record<string, Feedback>
+  prefs?: Preferences
   draft?: Profile
   complete: boolean
 }
@@ -490,16 +492,26 @@ export function suggest(v: Scope, slot: number) {
       ?.toLowerCase()
       .split(/[^a-z]+/)
       .filter((w) => w.length >= 4) ?? []
-  return ideas.filter(
-    (a) =>
-      a.title !== recent?.title &&
-      !avoid.some((w) => a.title.toLowerCase().includes(w)),
-  )
+  return ideas
+    .filter(
+      (x) =>
+        !(
+          v.own.prefs?.budget &&
+          Number(v.own.prefs.budget) === 0 &&
+          x.kind === 'Gift'
+        ),
+    )
+    .filter(
+      (a) =>
+        a.title !== recent?.title &&
+        !avoid.some((w) => a.title.toLowerCase().includes(w)),
+    )
 }
 
 export type Command =
   | { type: 'invite' | 'accept' | 'disconnect' | 'decline' }
   | { type: 'profile'; profile: Profile; share: (keyof Profile)[] }
+  | { type: 'preferences'; prefs: Preferences }
   | { type: 'relocate'; date: string }
   | { type: 'start'; date: string }
   | { type: 'note'; note: Note }
@@ -585,6 +597,16 @@ export function act(
       me.profile = c.profile
       me.share = c.share.filter((k) => c.profile[k]?.trim())
       me.complete = true
+      break
+    case 'preferences':
+      for (const d of [c.prefs.birthday, c.prefs.anniversary])
+        check(!d || validDate('2000-' + d), 'Use a real date in MM-DD format.')
+      check(
+        !c.prefs.budget ||
+          /^(0|[1-9][0-9]{0,6})([.][0-9]{1,2})?$/.test(c.prefs.budget),
+        'Use a positive amount or 0 for no cost.',
+      )
+      me.prefs = c.prefs
       break
     case 'relocate':
       check(validDate(c.date))

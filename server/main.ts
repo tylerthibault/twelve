@@ -1,3 +1,4 @@
+import { drain, expoPush } from './reminders.ts'
 import { runtimePool } from './runtime.ts'
 import { createApp } from './api.ts'
 import { poolFor, migrate, verifyRole } from './db.ts'
@@ -21,6 +22,24 @@ if (process.argv[2] === 'migrate') {
   const server = app.listen(port, process.env.HOST || '127.0.0.1', () =>
     console.log('Twelve API listening on port ' + port),
   )
+  const send = expoPush()
+  let active = false
+  const timer = send
+    ? setInterval(async () => {
+        if (active) return
+        active = true
+        try {
+          await drain(pool, send)
+        } catch {
+          console.error('Reminder check failed.')
+        } finally {
+          active = false
+        }
+      }, 60000)
+    : undefined
   for (const signal of ['SIGINT', 'SIGTERM'])
-    process.once(signal, () => server.close(() => pool.end()))
+    process.once(signal, () => {
+      clearInterval(timer)
+      server.close(() => pool.end())
+    })
 }

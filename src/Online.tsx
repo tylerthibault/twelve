@@ -1,6 +1,7 @@
+import { requestDevice, supportsPush } from './device'
 import { providerContext } from './domain'
 import { unchanged } from './sync'
-import { allowed } from './features'
+import { allowed, required, type Grants } from './features'
 import React, { useState, useEffect, useRef, type ReactNode } from 'react'
 import {
   ActivityIndicator,
@@ -28,6 +29,9 @@ import {
 } from './ui'
 
 type Data = {
+  grants: Grants
+  pushAvailable: boolean
+  pushEnabled: boolean
   verified: boolean
   mail: boolean
   scope: Scope
@@ -41,6 +45,10 @@ export type AIResponse = {
 }
 type Action = 'decline' | 'invite' | 'revoke' | 'accept' | 'disconnect'
 export type Remote = {
+  grants: Grants
+  pushAvailable: boolean
+  pushEnabled: boolean
+  reminders: (enabled: boolean) => Promise<void>
   revision: number
   mail: boolean
   verified: boolean
@@ -218,6 +226,8 @@ export function Online({
     return () => clearInterval(t)
   }, [account?.scope.user])
   async function commit(c: Command, base: Data) {
+    const key = required(c)
+    if (key && !allowed(key, base.grants)) throw Error('Feature unavailable.')
     let current = live.current
     const conflict =
       'This item changed elsewhere. Your edit was not saved. Keep a copy and reopen it to compare.'
@@ -298,6 +308,35 @@ export function Online({
         account?.scope.user,
       ),
     ai: !!account?.ai,
+    grants: account?.grants ?? {},
+    pushAvailable:
+      !!account?.pushAvailable &&
+      supportsPush &&
+      allowed('reminders.push', account?.grants),
+    pushEnabled: !!account?.pushEnabled,
+    reminders: async (enabled) => {
+      const details = enabled
+        ? {
+            token: await requestDevice(),
+            zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          }
+        : {}
+      if (
+        !account ||
+        live.current?.scope.user !== account.scope.user ||
+        live.current.scope.space !== account.scope.space
+      )
+        throw Error('Sign in again.')
+      await guard(async () =>
+        replace(
+          await api<Data>(
+            'reminders',
+            { enabled, ...details },
+            account.scope.user,
+          ),
+        ),
+      )
+    },
     revision: account?.revision ?? 0,
     verified: !!account?.verified,
     mail: !!account?.mail,
@@ -506,7 +545,10 @@ export function Assistant({
   const { remote, alert, v } = useApp()
   const [confirmed, confirm] = useState(false),
     [loading, busy] = useState(false)
-  if (!remote?.ai || !allowed(title === undefined ? 'ideas.ai' : 'planning.ai'))
+  if (
+    !remote?.ai ||
+    !allowed(title === undefined ? 'ideas.ai' : 'planning.ai', remote.grants)
+  )
     return null
   const preview = providerContext(v, {
     slot,
@@ -669,6 +711,33 @@ export function AccountControls() {
   }
   return (
     <>
+      <Card>
+        <Meta>Discreet reminders</Meta>
+        <T>
+          Today shows upcoming actions.{' '}
+          {remote.pushEnabled
+            ? 'Device reminders are on for one signed-in device.'
+            : remote.pushAvailable
+              ? 'Opt in to one generic check-in on a due day at 9 am local time. Your device token and time zone are saved until sign-out or opt-out.'
+              : 'Device delivery is off. Check Today for upcoming actions.'}
+        </T>
+        {(remote.pushEnabled || remote.pushAvailable) && (
+          <Button
+            tone="outline"
+            on={async () => {
+              try {
+                await remote.reminders(!remote.pushEnabled)
+              } catch (e) {
+                show((e as Error).message)
+              }
+            }}
+          >
+            {remote.pushEnabled
+              ? 'Turn off device reminders'
+              : 'Allow device reminders'}
+          </Button>
+        )}
+      </Card>
       <Card>
         <Meta>Email verification</Meta>
         {remote.verified ? (

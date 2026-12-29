@@ -247,13 +247,18 @@ export function Tap({
   return (
     <Pressable
       accessibilityRole="button"
+      hitSlop={4}
       accessibilityLabel={label}
       accessibilityState={{ selected, disabled }}
       onPress={on}
       disabled={disabled}
       style={({ pressed }) => [
         style,
-        { opacity: disabled ? 0.55 : pressed ? 0.7 : 1 },
+        {
+          minHeight: 44,
+          justifyContent: 'center',
+          opacity: disabled ? 0.55 : pressed ? 0.7 : 1,
+        },
       ]}
     >
       {children}

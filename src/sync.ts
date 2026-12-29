@@ -30,6 +30,8 @@ export function unchanged(a: Scope, b: Scope, c: Command) {
         b.own.notes.find((n) => n.id === id),
       )
     }
+    case 'preferences':
+      return equal(a.own.prefs, b.own.prefs)
     case 'profile':
       return (
         a.connection === b.connection &&

@@ -1,3 +1,4 @@
+import { schedule } from './reminders.ts'
 import {
   act,
   view,
@@ -83,6 +84,7 @@ export async function dispatch(
   const own = state.people[uid]
   if (own.notes.length > 1500 || JSON.stringify(own).length > 1500000)
     throw new Problem(413, 'Journal storage limit reached.')
+  await schedule(db, uid, own.plans)
   const profile = Object.fromEntries(own.share.map((k) => [k, own.profile[k]]))
   const reveals = own.plans
     .filter((p) => p.given && p.summary)

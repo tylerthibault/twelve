@@ -15,10 +15,10 @@ Working branch only. Keep production registration closed, one private PostgreSQL
 - [x] Adaptive logistics, deadlines and bounded provider use with fixtures
 
 ## 3 · Launch features
-- [ ] Discreet opt-in reminder scheduling and delivery controls
-- [ ] Stable guided plan versions and protected owner publishing
-- [ ] Optional special dates and budget preferences
-- [ ] Free feature enforcement, accessible native flows and exports
+- [x] Discreet opt-in reminder scheduling and delivery controls
+- [x] Stable guided plan versions and protected owner publishing
+- [x] Optional special dates and budget preferences
+- [x] Free feature enforcement, mobile accessibility and lifecycle handling
 
 ## 4 · Release review
 - [ ] Migration from the prior release, fresh bootstrap and repeat startup

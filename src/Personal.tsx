@@ -168,7 +168,7 @@ function ProfileEditor() {
             </Meta>
             {field(profileFields[step], step)}
             {follow && <T>{follow}</T>}
-            {allowed('profile.dictation') && (
+            {allowed('profile.dictation', remote?.grants) && (
               <VoiceAnswer
                 key={step}
                 prompt={follow ?? prompts[step]}
@@ -306,7 +306,7 @@ function Journal() {
   )
 }
 function Capture() {
-  const { route, go, send, back } = useApp()
+  const { remote, route, go, send, back } = useApp()
   const [n, set] = useState<Note>(
     () =>
       route.note ?? {
@@ -343,7 +343,7 @@ function Capture() {
       )}
       <Button
         tone="gold"
-        disabled={!allowed('journal.capture')}
+        disabled={!allowed('journal.capture', remote?.grants)}
         on={async () => {
           if (await send({ type: 'note', note: n }))
             go('Journal', { idea: n.idea })
@@ -473,6 +473,42 @@ function History() {
     </>
   )
 }
+function PreferencesCard() {
+  const { v, send, alert } = useApp()
+  const [prefs, set] = useState(v.own.prefs ?? {})
+  return (
+    <Card>
+      <Section>Private planning preferences</Section>
+      <T>
+        All optional. Use month and day only. A leap birthday uses February 28
+        in shorter years. Enter 0 to prefer free ideas.
+      </T>
+      <Field
+        label="Partner birthday (MM-DD)"
+        value={prefs.birthday}
+        set={(birthday) => set({ ...prefs, birthday })}
+      />
+      <Field
+        label="Anniversary (MM-DD)"
+        value={prefs.anniversary}
+        set={(anniversary) => set({ ...prefs, anniversary })}
+      />
+      <Field
+        label="Spending guide per gesture"
+        value={prefs.budget}
+        set={(budget) => set({ ...prefs, budget })}
+      />
+      <Button
+        on={async () => {
+          if (await send({ type: 'preferences', prefs }))
+            alert('Preferences saved.')
+        }}
+      >
+        Save preferences
+      </Button>
+    </Card>
+  )
+}
 export function Personal() {
   const { remote, route, v, go, send, switchUser, reset, alert } = useApp()
   const [confirm, ask] = useState(false)
@@ -575,6 +611,9 @@ export function Personal() {
             <Button tone="outline" on={remote.logout}>
               Sign out
             </Button>
+            {allowed('planning.preferences', remote.grants) && (
+              <PreferencesCard />
+            )}
             <AccountControls />
           </>
         )

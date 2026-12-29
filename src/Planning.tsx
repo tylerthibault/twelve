@@ -1,3 +1,4 @@
+import { occasions } from './preferences'
 import { allowed } from './features'
 import { Assistant, type AIResponse } from './Online'
 import React, { useState } from 'react'
@@ -244,7 +245,7 @@ function Editor({ old }: { old?: Plan }) {
   })
   const [base, dateBase] = useState(p.target)
   const [auto, generate] = useState(!old)
-  const { top } = useApp()
+  const { top, remote } = useApp()
   const [extra, add] = useState<string[]>([])
   const fields = [...new Set([...questions(p), ...extra])]
   const busy = v.own.plans.some((a) => a.slot === p.slot && a.id !== p.id)
@@ -290,9 +291,10 @@ function Editor({ old }: { old?: Plan }) {
         <Tasks p={p} set={set} editing />
         <Button
           tone="gold"
+          disabled={!allowed('journey.plan', remote?.grants)}
           on={async () => {
             if (
-              allowed('journey.plan') &&
+              allowed('journey.plan', remote?.grants) &&
               (await send({ type: 'save', plan: { ...p, review: undefined } }))
             )
               go('Journey')
@@ -359,6 +361,22 @@ function Editor({ old }: { old?: Plan }) {
           <T color={C.rust}>This month is taken. Choose another open month.</T>
         )}
       </Stack>
+      {occasions(slotDate(v.start, p.slot), v.own.prefs).map((o) => (
+        <Button
+          key={o.name}
+          tone="outline"
+          on={() => set({ ...p, target: o.date })}
+        >
+          {'Use ' + o.name + ' · ' + o.date}
+        </Button>
+      ))}
+      {!!v.own.prefs?.budget && (
+        <T>
+          {Number(v.own.prefs.budget) === 0
+            ? 'No-cost preference · Consider words or practical help.'
+            : 'Personal spending guide · ' + v.own.prefs.budget}
+        </T>
+      )}
       <Field
         label="Give on (YYYY-MM-DD)"
         value={p.target}

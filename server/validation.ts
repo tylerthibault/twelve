@@ -35,6 +35,14 @@ export const draft = z.strictObject({
 })
 export const command = z.discriminatedUnion('type', [
   z.strictObject({
+    type: z.literal('preferences'),
+    prefs: z.strictObject({
+      birthday: z.string().max(5).optional(),
+      anniversary: z.string().max(5).optional(),
+      budget: z.string().max(10).optional(),
+    }),
+  }),
+  z.strictObject({
     type: z.literal('profile'),
     profile: z.partialRecord(field, text),
     share: z.array(field).max(profileFields.length),

@@ -1,3 +1,5 @@
+import { drain } from './reminders.ts'
+import { freeFeatures } from '../src/features.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -19,10 +21,14 @@ test('API with two partners and an outsider on a disposable database', async (t)
   const delivery = async (item: (typeof box)[number]) => {
     box.push(item)
   }
-  const http = createApp(pool, 'http://localhost:4000', delivery).listen(
-    0,
-    '127.0.0.1',
-  )
+  const policy = { ...freeFeatures }
+  const http = createApp(
+    pool,
+    'http://localhost:4000',
+    delivery,
+    policy,
+    true,
+  ).listen(0, '127.0.0.1')
   t.after(async () => {
     http.close()
     await pool.end()
@@ -88,6 +94,48 @@ test('API with two partners and an outsider on a disposable database', async (t)
   })
   const plan = startPlan(0, 'unrevealed surprise', 'Gift', today())
   await command(a, { type: 'save', plan })
+  const enable = {
+    enabled: true,
+    token: 'ExpoPushToken[exampleDevice0123456789]',
+    zone: 'UTC',
+  }
+  policy['reminders.push'] = false
+  await call('reminders', a, enable, 403)
+  policy['reminders.push'] = true
+  await call('reminders', a, enable)
+  assert(!(await call('me', b)).pushEnabled)
+  assert(!JSON.stringify(await call('me', a)).includes(enable.token))
+  const sent: unknown[] = []
+  const clock = today() + 'T20:00:00Z'
+  await drain(
+    pool,
+    async (payload) => {
+      sent.push(payload)
+    },
+    clock,
+  )
+  await drain(
+    pool,
+    async (payload) => {
+      sent.push(payload)
+    },
+    clock,
+  )
+  assert.equal(sent.length, 1)
+  assert.doesNotMatch(
+    JSON.stringify(sent),
+    /unrevealed|surprise|secret observation|Pottery/,
+  )
+  await call('reminders', a, { enabled: false })
+  assert.equal(
+    (await pool.query('SELECT 1 FROM reminder_jobs WHERE owner_id=$1', [aid]))
+      .rowCount,
+    0,
+  )
+  policy['journey.plan'] = false
+  await command(a, { type: 'save', plan }, 403)
+  assert.equal((await call('me', a)).scope.own.plans[0].id, plan.id)
+  policy['journey.plan'] = true
   const pre = (await call('me', b)).scope
   const d = { space: pre.space, profile: { Interests: 'Just a draft' } }
   await call('draft', a, d, 409)

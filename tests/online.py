@@ -163,6 +163,14 @@ try:
         press(a,"Us")
         press(a,"Account")
         a.get_by_text("Email delivery is off.",exact=False).first.wait_for()
+        a.get_by_text("Device delivery is off.",exact=False).wait_for()
+        month=state(a)["start"][5:7]
+        fill(a,"Partner birthday (MM-DD)",month+"-16")
+        fill(a,"Spending guide per gesture","0")
+        press(a,"Save preferences")
+        a.get_by_text("Preferences saved.",exact=True).wait_for()
+        assert state(a)["own"]["prefs"]["budget"]=="0"
+        assert "prefs" not in state(b)["own"]
         fill(a,"Current password",passwords["Casey"])
         with a.expect_download() as download:
             press(a,"Export my data")

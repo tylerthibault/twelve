@@ -1,6 +1,12 @@
+import { expoPush, preference, optIn } from './reminders.ts'
 import { accounts } from './account.ts'
 import { mailRelay, type Mail } from './mail.ts'
-import { allowed, required } from '../src/features.ts'
+import {
+  allowed,
+  required,
+  freeFeatures,
+  type Grants,
+} from '../src/features.ts'
 import express, { type Request, type Response } from 'express'
 import helmet from 'helmet'
 import { randomBytes, createHash, scrypt, timingSafeEqual } from 'node:crypto'
@@ -48,6 +54,8 @@ export function createApp(
   pool: Pool,
   origin: string,
   mail: Mail | undefined = mailRelay(),
+  grants: Grants = freeFeatures,
+  pushAvailable = !!expoPush(),
 ) {
   const secure = origin.startsWith('https://')
   if (!secure && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))
@@ -181,10 +189,39 @@ export function createApp(
   accounts(app, pool, authorized, mail, random, digest, derive, throttle)
   async function payload(db: Db, id: string) {
     const { scope, revision, verified } = await loadSpace(db, id)
-    return { scope, revision, verified, mail: !!mail, ai: configured() }
+    const pushEnabled = !!(
+      await db.query(
+        'SELECT 1 FROM reminder_devices d JOIN sessions s ON d.session_digest=s.digest WHERE d.owner_id=$1 AND s.expires>now()',
+        [id],
+      )
+    ).rowCount
+    return {
+      scope,
+      revision,
+      verified,
+      grants,
+      pushAvailable,
+      pushEnabled,
+      mail: !!mail,
+      ai: configured(),
+    }
   }
   app.get('/api/me', async (req, res) => {
     res.json(await authorized(req, payload))
+  })
+  app.post('/api/reminders', async (req, res) => {
+    const input = optIn.parse(req.body)
+    if (input.enabled && !allowed('reminders.push', grants))
+      throw new Problem(403, 'Feature unavailable.')
+    if (input.enabled && !pushAvailable)
+      throw new Problem(503, 'Push delivery is off.')
+    res.json(
+      await authorized(req, async (db, id) => {
+        const { scope, space } = await loadSpace(db, id)
+        await preference(db, id, session(req), space, scope.own.plans, input)
+        return payload(db, id)
+      }),
+    )
   })
   app.post('/api/draft', async (req, res) => {
     const d = draft.parse(req.body)
@@ -210,7 +247,7 @@ export function createApp(
   app.post('/api/command', async (req, res) => {
     const body = request.parse(req.body)
     const feature = required(body.command)
-    if (feature && !allowed(feature))
+    if (feature && !allowed(feature, grants))
       throw new Problem(403, 'Feature unavailable.')
     res.json(
       await authorized(req, async (db, id) => {
@@ -278,6 +315,10 @@ export function createApp(
     )
   })
   app.post('/api/ai', async (req, res) => {
+    if (
+      !allowed(req.body?.task === 'ideas' ? 'ideas.ai' : 'planning.ai', grants)
+    )
+      throw new Problem(403, 'Feature unavailable.')
     res.json(await aiRoute(req.body, (fn) => authorized(req, fn)))
   })
   app.use(express.static('dist', { dotfiles: 'deny' }))

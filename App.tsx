@@ -206,6 +206,7 @@ function Shell({
       const submit = [
         'Plan',
         'Capture',
+        'Account',
         'Move',
         'Feedback',
         'Profile',
