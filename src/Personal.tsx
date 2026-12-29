@@ -1,6 +1,6 @@
 import { VoiceAnswer } from './VoiceAnswer'
 import { allowed } from './features'
-import { Connection } from './Online'
+import { Connection, AccountControls } from './Online'
 import React, { useState, useRef, useEffect } from 'react'
 import { View } from 'react-native'
 import {
@@ -550,6 +550,7 @@ export function Personal() {
             <Button tone="outline" on={remote.logout}>
               Sign out
             </Button>
+            <AccountControls />
           </>
         )
       return (

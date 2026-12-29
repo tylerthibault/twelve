@@ -15,7 +15,14 @@ test('API with two partners and an outsider on a disposable database', async (t)
   await verifyRole(pool)
   process.env.ALLOW_REGISTRATION = 'true'
   delete process.env.AI_ENABLED
-  const http = createApp(pool, 'http://localhost:4000').listen(0, '127.0.0.1')
+  const box: { to: string; purpose: string; code: string }[] = []
+  const delivery = async (item: (typeof box)[number]) => {
+    box.push(item)
+  }
+  const http = createApp(pool, 'http://localhost:4000', delivery).listen(
+    0,
+    '127.0.0.1',
+  )
   t.after(async () => {
     http.close()
     await pool.end()
@@ -205,4 +212,55 @@ test('API with two partners and an outsider on a disposable database', async (t)
   await command(b, response, 422)
   await call('logout', a, {})
   await call('me', a, undefined, 401)
+  const owner = (await call('login', '', login)).token
+  await call('account/verify', owner, {})
+  const confirm = box.at(-1)!
+  assert.equal(confirm.to, login.email)
+  await call('account/confirm', c, { code: confirm.code }, 422)
+  await call('account/confirm', owner, { code: confirm.code })
+  await call('account/confirm', owner, { code: confirm.code }, 422)
+  assert.equal((await call('me', owner)).verified, true)
+  await call('recover', '', { email: login.email })
+  const expiredReset = box.at(-1)!.code
+  await pool.query(
+    "UPDATE account_tokens SET expires=now()-interval '1 hour' WHERE owner_id=$1",
+    [aid],
+  )
+  const password = randomUUID()
+  await call('reset', '', { code: expiredReset, password }, 422)
+  await call('recover', '', { email: login.email })
+  const reset = { code: box.at(-1)!.code, password }
+  await call('reset', '', reset)
+  await call('reset', '', reset, 422)
+  await call('me', owner, undefined, 401)
+  await call('me', token, undefined, 401)
+  await call('login', '', login, 401)
+  const fresh = (await call('login', '', { email: login.email, password }))
+    .token
+  await call('account/export', fresh, { password: randomUUID() }, 403)
+  const exported = await call('account/export', fresh, { password })
+  assert.match(JSON.stringify(exported), /secret observation/)
+  assert.doesNotMatch(
+    JSON.stringify(exported),
+    /Lovely|password_hash|invite_digest|Just a draft/,
+  )
+  await call('account/delete', fresh, { password }, 400)
+  await call(
+    'account/delete',
+    fresh,
+    { password: randomUUID(), confirmation: 'DELETE' },
+    403,
+  )
+  await call('connect', b, {
+    action: 'accept',
+    code: (await call('connect', fresh, { action: 'invite' })).code,
+  })
+  assert.deepEqual((await call('me', b)).scope.received, [])
+  await call('account/delete', fresh, { password, confirmation: 'DELETE' })
+  await call('me', fresh, undefined, 401)
+  assert.equal((await call('me', b)).scope.partner, undefined)
+  assert.equal(
+    (await pool.query('SELECT id FROM accounts WHERE id=$1', [aid])).rowCount,
+    0,
+  )
 })

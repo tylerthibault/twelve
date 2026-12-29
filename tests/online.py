@@ -29,6 +29,7 @@ try:
             p.get_by_role("button",name=name,exact=True).first.click()
         def fill(p,name,value):
             p.get_by_label(name,exact=True).first.fill(value)
+        passwords={}
         def sign_up(person):
             p=browser.new_page(viewport={"width":390,"height":844})
             p.set_default_timeout(15000)
@@ -38,7 +39,8 @@ try:
             press(p,"Create an account")
             fill(p,"First name",person)
             fill(p,"Email",secrets.token_hex(10)+"@example.invalid")
-            fill(p,"Password",secrets.token_hex(20))
+            passwords[person]=secrets.token_hex(20)
+            fill(p,"Password",passwords[person])
             press(p,"Create account")
             press(p,"Typed questionnaire")
             fill(p,"What would you happily spend a free afternoon doing?","Painting")
@@ -118,6 +120,15 @@ try:
           body:JSON.stringify({action:'disconnect'})})).status""")
         assert stale==409
         press(a,"Account")
+        a.get_by_text("Email delivery is off.",exact=False).first.wait_for()
+        fill(a,"Current password",passwords["Casey"])
+        with a.expect_download() as download:
+            press(a,"Export my data")
+        exported=download.value.path().read_text()
+        assert "Secret place" in exported and "Good conversation" not in exported
+        press(a,"Delete account")
+        assert a.get_by_role("button",name="Permanently delete my account").is_disabled()
+        press(a,"Keep my account")
         press(a,"Sign out")
         a.get_by_text("Welcome back.",exact=True).wait_for()
         assert not errors,errors

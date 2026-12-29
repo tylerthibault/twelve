@@ -26,13 +26,23 @@ import {
   useApp,
 } from './ui'
 
-type Data = { scope: Scope; revision: number; ai: boolean; code?: string }
+type Data = {
+  verified: boolean
+  mail: boolean
+  scope: Scope
+  revision: number
+  ai: boolean
+  code?: string
+}
 export type AIResponse = {
   ideas: { title: string; kind: Kind; why: string }[]
   questions: string[]
 }
 type Action = 'decline' | 'invite' | 'revoke' | 'accept' | 'disconnect'
 export type Remote = {
+  mail: boolean
+  verified: boolean
+  clear: () => Promise<void>
   saveDraft: (profile: Profile, previous?: Profile) => Promise<unknown>
   connect: (action: Action, code?: string) => Promise<string | undefined>
   refresh: () => Promise<void>
@@ -140,7 +150,8 @@ export function Online({
     try {
       const data = await api<Data>('me')
       if (ticket !== generation.current) return
-      if (live.current && live.current.scope.user !== data.scope.user) first(false)
+      if (live.current && live.current.scope.user !== data.scope.user)
+        first(false)
       replace(data)
       message('')
     } catch (e) {
@@ -285,6 +296,13 @@ export function Online({
         account?.scope.user,
       ),
     ai: !!account?.ai,
+    verified: !!account?.verified,
+    mail: !!account?.mail,
+    clear: async () => {
+      ++generation.current
+      replace(null)
+      if (!web) await SecureStore.deleteItemAsync(tokenKey)
+    },
     connect: (action, code) =>
       guard(async () => {
         const next = await api<Data>(
@@ -292,7 +310,7 @@ export function Online({
           { action, code },
           account?.scope.user,
         )
-        replace({ scope: next.scope, revision: next.revision, ai: next.ai })
+        replace({ ...next, code: undefined })
         return next.code
       }),
   }
@@ -373,6 +391,7 @@ export function Online({
             >
               {signup ? 'Already registered? Sign in' : 'Create an account'}
             </Link>
+            {!signup && <Recover email={email} />}
           </Stack>
         </ScrollView>
       )}
@@ -534,5 +553,173 @@ export function Assistant({
         <Link on={() => confirm(false)}>Use local prompts instead</Link>
       )}
     </Card>
+  )
+}
+
+function Recover({ email }: { email: string }) {
+  const [open, toggle] = useState(false),
+    [value, code] = useState(''),
+    [pw, password] = useState(''),
+    [status, show] = useState('')
+  async function send(reset: boolean) {
+    try {
+      await api(
+        reset ? 'reset' : 'recover',
+        reset ? { code: value.trim(), password: pw } : { email },
+      )
+      if (reset) {
+        password('')
+        code('')
+      }
+      show(
+        reset
+          ? 'Password changed. Sign in again.'
+          : 'If this address is verified, check your email for a code valid for 15 minutes.',
+      )
+    } catch (e) {
+      show((e as Error).message)
+    }
+  }
+  if (!open) return <Link on={() => toggle(true)}>Forgot password?</Link>
+  return (
+    <Card>
+      <T>Enter your verified email above.</T>
+      <Button on={() => send(false)}>Request reset code</Button>
+      <Field label="Reset code" value={value} set={code} />
+      <Field
+        label="New password (12+ characters)"
+        value={pw}
+        set={password}
+        secret
+      />
+      <Button on={() => send(true)}>Reset password</Button>
+      {!!status && <T>{status}</T>}
+      <Link
+        on={() => {
+          password('')
+          code('')
+          toggle(false)
+        }}
+      >
+        Close recovery
+      </Link>
+    </Card>
+  )
+}
+
+export function AccountControls() {
+  const { remote, v } = useApp()
+  const [pw, password] = useState(''),
+    [status, show] = useState(''),
+    [value, code] = useState(''),
+    [confirm, erase] = useState(''),
+    [data, display] = useState(''),
+    [deleting, ask] = useState(false)
+  if (!remote) return null
+  async function run(action: 'verify' | 'confirm' | 'export' | 'delete') {
+    show('')
+    display('')
+    try {
+      const result = await api(
+        'account/' + action,
+        action === 'verify'
+          ? {}
+          : action === 'confirm'
+            ? { code: value.trim() }
+            : action === 'export'
+              ? { password: pw }
+              : { password: pw, confirmation: confirm },
+        v.user,
+      )
+      password('')
+      code('')
+      if (action === 'verify')
+        show('Check your email for a code valid for 15 minutes.')
+      if (action === 'confirm') await remote!.refresh()
+      if (action === 'delete') await remote!.clear()
+      if (action === 'export') {
+        const text = JSON.stringify(result, null, 2)
+        if (web) {
+          const url = URL.createObjectURL(
+            new Blob([text], { type: 'application/json' }),
+          )
+          const a = document.createElement('a')
+          a.href = url
+          a.download = 'twelve-private.json'
+          a.click()
+          setTimeout(() => URL.revokeObjectURL(url), 15000)
+          show('Keep this private file safe.')
+        } else display(text)
+      }
+    } catch (e) {
+      show((e as Error).message)
+    }
+  }
+  return (
+    <>
+      <Card>
+        <Meta>Email verification</Meta>
+        {remote.verified ? (
+          <T>Email verified</T>
+        ) : remote.mail ? (
+          <Stack>
+            <T>Verify your email to enable password recovery.</T>
+            <Button on={() => run('verify')}>Send verification code</Button>
+            <Field label="Verification code" value={value} set={code} />
+            <Button on={() => run('confirm')}>Verify email</Button>
+          </Stack>
+        ) : (
+          <T>
+            Email delivery is off. Verification and password recovery are
+            unavailable.
+          </T>
+        )}
+      </Card>
+      <Card>
+        <Meta>Your private data</Meta>
+        <T>
+          Includes your current and archived records. Keep your copy private.
+        </T>
+        <Field label="Current password" value={pw} set={password} secret />
+        <Button tone="outline" on={() => run('export')}>
+          Export my data
+        </Button>
+        {!!data && (
+          <>
+            <Text selectable>{data}</Text>
+            <Link on={() => display('')}>Hide export</Link>
+          </>
+        )}
+        {deleting ? (
+          <Stack>
+            <T>
+              Deleting permanently removes your account, workspaces and shared
+              contributions. Your partner is disconnected and their own
+              workspace is archived. Type DELETE to confirm.
+            </T>
+            <Field label="Type DELETE" value={confirm} set={erase} />
+            <Button
+              tone="danger"
+              disabled={confirm !== 'DELETE' || !pw}
+              on={() => run('delete')}
+            >
+              Permanently delete my account
+            </Button>
+            <Link
+              on={() => {
+                ask(false)
+                erase('')
+                password('')
+              }}
+            >
+              Keep my account
+            </Link>
+          </Stack>
+        ) : (
+          <Link on={() => ask(true)}>Delete account</Link>
+        )}
+      </Card>
+      {!!status && <T>{status}</T>}
+    </>
   )
 }

@@ -20,7 +20,7 @@ export async function loadSpace(db: Db, uid: string) {
   const {
     rows: [a],
   } = await db.query(
-    `SELECT a.id,a.space,a.revision,a.display_name,a.partner,a.start_date::text AS start,
+    `SELECT a.id,a.verified_at,a.space,a.revision,a.display_name,a.partner,a.start_date::text AS start,
  a.invite_expires>now() AS pending,b.display_name AS partner_name,j.document,
  p.profile,p.reveals,p.reactions
  FROM accounts a LEFT JOIN journals j ON j.owner_id=a.id AND j.space=a.space
@@ -56,6 +56,7 @@ export async function loadSpace(db: Db, uid: string) {
     scope,
     state,
     peer,
+    verified: !!a.verified_at,
     revision: a.revision as number,
     space: a.space as string,
   }

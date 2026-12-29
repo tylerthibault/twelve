@@ -1,3 +1,5 @@
+import { accounts } from './account.ts'
+import { mailRelay, type Mail } from './mail.ts'
 import { allowed, required } from '../src/features.ts'
 import express, { type Request, type Response } from 'express'
 import helmet from 'helmet'
@@ -42,7 +44,11 @@ async function throttle(pool: Pool, subject: string, max: number) {
   if (rows[0].attempts > max)
     throw new Problem(429, 'Too many attempts. Try again later.')
 }
-export function createApp(pool: Pool, origin: string) {
+export function createApp(
+  pool: Pool,
+  origin: string,
+  mail: Mail | undefined = mailRelay(),
+) {
   const secure = origin.startsWith('https://')
   if (!secure && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))
     throw Error('A secure public origin or local development URL is required.')
@@ -101,7 +107,7 @@ export function createApp(pool: Pool, origin: string) {
     const data = (signup ? registration : credentials).parse(req.body)
     await throttle(pool, 'ip:' + req.ip, 80)
     await throttle(pool, 'email:' + data.email, 12)
-    let id: string
+    let id: string, matched: string | undefined
     if (signup) {
       const salt = random()
       const value =
@@ -129,12 +135,14 @@ export function createApp(pool: Pool, origin: string) {
       if (!match || !account)
         throw new Problem(401, 'Check your email and password.')
       id = account.id
+      matched = account.password_hash
     }
     const token = random()
-    await pool.query(
-      "INSERT INTO sessions(digest,owner_id,expires) VALUES($1,$2,now()+interval '7 days')",
-      [digest(token), id],
+    const sessionInsert = await pool.query(
+      "INSERT INTO sessions(digest,owner_id,expires) SELECT $1,id,now()+interval '7 days' FROM accounts WHERE id=$2 AND ($3::text IS NULL OR password_hash=$3) FOR UPDATE",
+      [digest(token), id, matched],
     )
+    if (!sessionInsert.rowCount) throw new Problem(401, 'Sign in again.')
     if (req.get('x-twelve-native') === '1' && !req.get('origin'))
       res.json({ token })
     else
@@ -170,9 +178,10 @@ export function createApp(pool: Pool, origin: string) {
       await db.query("SELECT set_config('twelve.viewer',$1,true)", [id])
       return fn(db, id)
     })
+  accounts(app, pool, authorized, mail, random, digest, derive, throttle)
   async function payload(db: Db, id: string) {
-    const { scope, revision } = await loadSpace(db, id)
-    return { scope, revision, ai: configured() }
+    const { scope, revision, verified } = await loadSpace(db, id)
+    return { scope, revision, verified, mail: !!mail, ai: configured() }
   }
   app.get('/api/me', async (req, res) => {
     res.json(await authorized(req, payload))

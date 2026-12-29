@@ -7,7 +7,7 @@ Working branch only. Keep production registration closed, one private PostgreSQL
 - [x] Revalidate partner access on foreground and navigation. Reject stale responses.
 - [x] Resume account-scoped onboarding drafts. Test account changes.
 - [x] Test decline, expiration, revoke and disconnect without merging old workspaces.
-- [ ] Verify email, reset password, export own data and explicitly delete with reauthentication.
+- [x] Verify email, reset password, export own data and explicitly delete with reauthentication.
 
 ## 2 · Personalization
 - [ ] Editable preferences, optional voice and typed fallback

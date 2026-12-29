@@ -116,3 +116,11 @@ The browser scripts accept `CHROMIUM` as an optional path to the browser executa
 ## Before a live pilot
 
 Finish account recovery, verification, deletion, session maintenance and retention controls. Exercise backup restoration and private media access. Test physical devices, conversational voice, opt-in notification delivery, template enrollment/version administration, richer memory corrections, AI cost reconciliation and production rate limits. The application does not currently send push notifications, make purchases or book services.
+
+### Development branch · account changes
+
+The application checks for partner access changes every five seconds while active, and on return. A stale private edit is retried once only when its original item is unchanged. An unfinished profile is saved privately after a short pause. Wait for “Draft saved” before leaving. Disconnect archives each owner's separate workspace. Old profiles and gestures are never automatically shared again.
+
+Verification and recovery require an operator-controlled HTTPS mail adapter. Configure server-only MAIL_RELAY_URL and MAIL_RELAY_KEY together. The adapter receives JSON with to, purpose (verify or reset), and code, authenticated by a bearer header. Deliver a single-use code, never log bodies or put codes in URLs. Codes expire after 15 minutes and requesting another replaces the previous one. Recovery is available only for verified addresses. Configure neither variable for local or disconnected use. No automatic signup mail is sent.
+
+Export requires the current password. It includes the owner's profile, notes, plans and authored responses across current and archived workspaces. Deleting requires the password and explicit DELETE confirmation. It disconnects the partner, archives their own workspace, and removes the deleting account, sessions and linked documents. Plan encrypted backup retention separately. Account deletion cannot recall copies already downloaded.
