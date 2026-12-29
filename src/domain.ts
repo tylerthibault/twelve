@@ -38,7 +38,7 @@ export const program = {
     ],
   ],
 } as const
-export type User = 'Alex' | 'Sam'
+export type User = string
 export const other = (x: User): User => (x === 'Alex' ? 'Sam' : 'Alex')
 export type Kind = 'Gift' | 'Experience' | 'Act of care' | 'Words'
 export type Task = {
@@ -81,7 +81,7 @@ export type Feedback = {
   share: boolean
   learn: boolean
 }
-type Person = {
+export type Person = {
   profile: Profile
   share: (keyof Profile)[]
   notes: Note[]
@@ -323,9 +323,9 @@ export const status = (p: Plan) =>
         : p.tasks.some((t) => t.done)
           ? 'Preparing'
           : 'Planned'
-export function view(s: State, user: User) {
+export function view(s: State, user: User, peer = other(user)) {
   const own = s.people[user],
-    theirs = s.people[other(user)],
+    theirs = s.people[peer],
     linked = s.connection === 'linked'
   const partner = linked
     ? (Object.fromEntries(
@@ -348,6 +348,8 @@ export function view(s: State, user: User) {
       : []
   return {
     user,
+    name: user,
+    partnerName: peer,
     own,
     partner,
     connection: s.connection,
@@ -461,10 +463,15 @@ export function validateTasks(p: Plan) {
     ids.add(t.id)
   }
 }
-export function act(prev: State, user: User, c: Command): State {
+export function act(
+  prev: State,
+  user: User,
+  c: Command,
+  peer = other(user),
+): State {
   const s: State = JSON.parse(JSON.stringify(prev))
   const me = s.people[user],
-    otherPerson = s.people[other(user)]
+    otherPerson = s.people[peer]
   switch (c.type) {
     case 'invite':
       check(s.connection !== 'linked' && s.connection !== 'pending')
