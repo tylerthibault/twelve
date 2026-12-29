@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from subprocess import run, Popen
 import json
+import sys
 import os
 import secrets
 import socket
@@ -87,6 +88,23 @@ with TemporaryDirectory() as folder:
         await client.query('CREATE DATABASE twelve')
         await client.end()
         """, migrate_env)
+        if '--upgrade' in sys.argv:
+            node('''
+            import pg from 'pg'
+            import {createHash} from 'node:crypto'
+            import {readFileSync} from 'node:fs'
+            const client=new pg.Client({host:'127.0.0.1',port:+process.env.TWELVE_DB_PORT,
+             user:'postgres',database:'twelve',password:readFileSync(process.env.TWELVE_ADMIN_FILE,'utf8')})
+            await client.connect()
+            const old=readFileSync('migrations/001_core.sql','utf8')
+            await client.query(old)
+            await client.query('CREATE TABLE schema_versions(name text PRIMARY KEY,hash text NOT NULL,applied_at timestamptz DEFAULT now())')
+            await client.query("INSERT INTO schema_versions(name,hash) VALUES('001_core.sql',$1)",[createHash('sha256').update(old).digest('hex')])
+            const {rows:[a]}=await client.query("INSERT INTO accounts(email,display_name,password_hash,revision) VALUES('older@example.invalid','Sample','fixture',7) RETURNING id,space")
+            const doc={complete:true,profile:{Interests:'Clay'},share:[],plans:[],responses:{},skipped:[],notes:[{id:'before123',date:'2026-04-01',body:'Existing private note',active:true,idea:false}]}
+            await client.query('INSERT INTO journals(owner_id,space,document) VALUES($1,$2,$3)',[a.id,a.space,doc])
+            await client.end()
+            ''', migrate_env)
         migrate()
         node("""
         import {runtimePool} from './server/runtime.ts'
@@ -115,6 +133,24 @@ with TemporaryDirectory() as folder:
         assert.equal((await pool.query("SELECT 1 FROM accounts WHERE email='persist@example.invalid'")).rowCount,1)
         await pool.end()
         """)
+        if '--upgrade' in sys.argv:
+            node('''
+            import {runtimePool} from './server/runtime.ts'
+            import {transaction} from './server/db.ts'
+            import {loadSpace} from './server/workspace.ts'
+            import assert from 'node:assert/strict'
+            const pool=runtimePool()
+            await transaction(pool,async db=>{
+              const {rows:[a]}=await db.query("SELECT id FROM accounts WHERE email='older@example.invalid'")
+              await db.query("SELECT set_config('twelve.viewer',$1,true)",[a.id])
+              const {scope,revision}=await loadSpace(db,a.id)
+              assert.equal(revision,7)
+              assert.equal(scope.program.version,1)
+              assert.equal(scope.own.notes[0].body,'Existing private note')
+            })
+            await pool.end()
+            ''')
+            print('Prior schema upgraded with existing private record, enrollment and revision preserved')
         print("Bootstrap, runtime privileges, closed registration, redeploy, restart and persistence verified")
     finally:
         pg("stop")

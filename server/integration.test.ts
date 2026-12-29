@@ -92,7 +92,12 @@ test('API with two partners and an outsider on a disposable database', async (t)
       active: true,
     },
   })
-  const plan = startPlan(0, 'unrevealed surprise', 'Gift', today())
+  const plan = startPlan(
+    0,
+    'unrevealed surprise',
+    'Gift',
+    new Date().toISOString().slice(0, 10),
+  )
   await command(a, { type: 'save', plan })
   const enable = {
     enabled: true,
@@ -106,7 +111,7 @@ test('API with two partners and an outsider on a disposable database', async (t)
   assert(!(await call('me', b)).pushEnabled)
   assert(!JSON.stringify(await call('me', a)).includes(enable.token))
   const sent: unknown[] = []
-  const clock = today() + 'T20:00:00Z'
+  const clock = new Date().toISOString().slice(0, 10) + 'T20:00:00Z'
   await drain(
     pool,
     async (payload) => {
@@ -260,7 +265,38 @@ test('API with two partners and an outsider on a disposable database', async (t)
     ),
     '300',
   )
-  await call('connect', a, { action: 'disconnect' })
+  process.env.AI_USER_MONTHLY_MICROS = '9000'
+  const badId = randomUUID()
+  await assert.rejects(
+    aiRoute({ ...input, requestId: badId }, asA, {
+      generate: async () => ({
+        input: 30,
+        output: 12,
+        cached: 0,
+        data: { ideas: [{ kind: 'Bogus' }] },
+      }),
+    }),
+    /Could not verify/,
+  )
+  assert.equal(
+    await asA(
+      async (db) =>
+        (
+          await db.query('SELECT status FROM ai_usage WHERE request_id=$1', [
+            badId,
+          ])
+        ).rows[0].status,
+    ),
+    'uncertain',
+  )
+  await call('reminders', a, enable)
+  await call('connect', a, { action: 'disconnect', space: randomUUID() }, 409)
+  assert.ok((await call('me', b)).scope.partner)
+  await call('connect', a, {
+    action: 'disconnect',
+    space: (await call('me', a)).scope.space,
+  })
+  assert.equal((await call('me', a)).pushEnabled, false)
   assert.ok(!(await call('me', b)).scope.partner)
   assert.equal((await call('me', b)).scope.received.length, 0)
   await command(b, response, 422)

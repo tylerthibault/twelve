@@ -21,6 +21,8 @@ Working branch only. Keep production registration closed, one private PostgreSQL
 - [x] Free feature enforcement, mobile accessibility and lifecycle handling
 
 ## 4 · Release review
-- [ ] Migration from the prior release, fresh bootstrap and repeat startup
-- [ ] Cross-account checks and two independent phone-sized sessions
-- [ ] Document deployment prerequisites, rollback and unverified external dependencies
+- [x] Migration from the prior release, fresh bootstrap and repeat startup
+- [x] Cross-account checks and two independent phone-sized sessions
+- [x] Document deployment prerequisites, rollback and unverified external dependencies
+
+Checked items refer to local implementation and fixture testing. The speech implementation handles interruptible browser turns and transcript review. The editor is an operator CLI. Push, email and AI remain disabled without separate provider configuration. Native exports do not validate physical hardware. See RELEASE.md for release gates.

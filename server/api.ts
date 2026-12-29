@@ -158,10 +158,6 @@ export function createApp(
         .cookie(cookie, token, { ...cookieOptions, maxAge: 604800000 })
         .json({ ok: true })
   })
-  app.post('/api/logout', async (req, res) => {
-    await pool.query('DELETE FROM sessions WHERE digest=$1', [session(req)])
-    res.clearCookie(cookie, cookieOptions).json({ ok: true })
-  })
   const authorized = <T>(
     req: Request,
     fn: (db: Db, id: string) => Promise<T>,
@@ -186,6 +182,12 @@ export function createApp(
       await db.query("SELECT set_config('twelve.viewer',$1,true)", [id])
       return fn(db, id)
     })
+  app.post('/api/logout', async (req, res) => {
+    await authorized(req, async (db) => {
+      await db.query('DELETE FROM sessions WHERE digest=$1', [session(req)])
+    })
+    res.clearCookie(cookie, cookieOptions).json({ ok: true })
+  })
   accounts(app, pool, authorized, mail, random, digest, derive, throttle)
   async function payload(db: Db, id: string) {
     const { scope, revision, verified } = await loadSpace(db, id)
@@ -263,7 +265,11 @@ export function createApp(
           action: z.enum(['accept', 'decline']),
           code: z.string().trim().length(43),
         }),
-        z.strictObject({ action: z.enum(['invite', 'disconnect', 'revoke']) }),
+        z.strictObject({
+          action: z.literal('disconnect'),
+          space: z.string().uuid(),
+        }),
+        z.strictObject({ action: z.enum(['invite', 'revoke']) }),
       ])
       .parse(req.body)
     res.json(
@@ -274,12 +280,16 @@ export function createApp(
         const {
           rows: [a],
         } = await db.query(
-          'SELECT partner FROM accounts WHERE id=$1 FOR UPDATE',
+          'SELECT partner,space FROM accounts WHERE id=$1 FOR UPDATE',
           [id],
         )
         let code: string | undefined
         if (op.action === 'disconnect') {
-          if (!a.partner) throw new Problem(409, 'No active partner.')
+          if (!a.partner || a.space !== op.space)
+            throw new Problem(
+              409,
+              'Connection changed. Refresh before disconnecting.',
+            )
           await db.query(
             `UPDATE accounts SET partner=null,space=gen_random_uuid(),revision=revision+1,start_date=date_trunc('month',current_date)::date WHERE id IN ($1,$2)`,
             [id, a.partner],

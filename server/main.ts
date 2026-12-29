@@ -22,6 +22,15 @@ if (process.argv[2] === 'migrate') {
   const server = app.listen(port, process.env.HOST || '127.0.0.1', () =>
     console.log('Twelve API listening on port ' + port),
   )
+  const tidy = setInterval(async () => {
+    try {
+      await pool.query('DELETE FROM sessions WHERE expires<=now()')
+      await pool.query('DELETE FROM account_tokens WHERE expires<=now()')
+      await pool.query('DELETE FROM login_windows WHERE expires<=now()')
+    } catch {
+      console.error('Expired session cleanup failed.')
+    }
+  }, 3600000)
   const send = expoPush()
   let active = false
   const timer = send
@@ -39,6 +48,7 @@ if (process.argv[2] === 'migrate') {
     : undefined
   for (const signal of ['SIGINT', 'SIGTERM'])
     process.once(signal, () => {
+      clearInterval(tidy)
       clearInterval(timer)
       server.close(() => pool.end())
     })

@@ -16,7 +16,7 @@ export const optIn = z.discriminatedUnion('enabled', [
 export async function schedule(db: Db, id: string, plans: Plan[]) {
   const days = reminderDays(plans)
   await db.query(
-    "DELETE FROM reminder_jobs WHERE owner_id=$1 AND state='pending' AND local_day<>ALL($2::date[])",
+    "DELETE FROM reminder_jobs WHERE owner_id=$1 AND state IN ('pending','claimed') AND local_day<>ALL($2::date[])",
     [id, days],
   )
   await db.query(
@@ -78,6 +78,9 @@ export async function drain(
   send: Push,
   clock = new Date().toISOString(),
 ) {
+  await pool.query(
+    'DELETE FROM reminder_devices d USING sessions s WHERE d.session_digest=s.digest AND s.expires<=now()',
+  )
   const { rows } = await pool.query(
     `WITH due AS (
  SELECT j.owner_id,j.local_day FROM reminder_jobs j

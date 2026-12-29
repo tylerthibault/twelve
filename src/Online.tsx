@@ -95,6 +95,8 @@ async function api<T>(
     if (!response.headers.get('content-type')?.includes('application/json'))
       throw Error('API missing. Serve the built web app from the Twelve API.')
     const json = await response.json()
+    if (response.status === 409 && path === 'me')
+      throw new SignedOut('Account changed. Sign in again.')
     if (response.status === 409) throw new Conflict(json.error)
     if (!response.ok) throw Error(json.error || 'Request failed.')
     return json
@@ -158,7 +160,7 @@ export function Online({
     const ticket = ++generation.current
     reading.current = true
     try {
-      const data = await api<Data>('me')
+      const data = await api<Data>('me', undefined, live.current?.scope.user)
       if (ticket !== generation.current) return
       if (live.current && live.current.scope.user !== data.scope.user)
         first(false)
@@ -252,7 +254,7 @@ export function Online({
         return
       } catch (e) {
         if (!(e instanceof Conflict)) throw e
-        const latest = await api<Data>('me')
+        const latest = await api<Data>('me', undefined, base.scope.user)
         replace(latest)
         if (attempt || !unchanged(base.scope, latest.scope, c))
           throw Error(conflict)
@@ -286,7 +288,7 @@ export function Online({
   async function logout() {
     try {
       await guard(async () => {
-        await api('logout', {})
+        await api('logout', {}, account?.scope.user)
         if (!web) await SecureStore.deleteItemAsync(tokenKey)
         replace(null)
         setEmail('')
@@ -349,7 +351,11 @@ export function Online({
       guard(async () => {
         const next = await api<Data>(
           'connect',
-          { action, code },
+          {
+            action,
+            code,
+            space: action === 'disconnect' ? account?.scope.space : undefined,
+          },
           account?.scope.user,
         )
         replace({ ...next, code: undefined })
@@ -545,6 +551,18 @@ export function Assistant({
   const { remote, alert, v } = useApp()
   const [confirmed, confirm] = useState(false),
     [loading, busy] = useState(false)
+  const contextKey = JSON.stringify([
+    title,
+    slot,
+    remote?.revision,
+    v.user,
+    v.space,
+  ])
+  const current = useRef(contextKey)
+  current.current = contextKey
+  useEffect(() => {
+    confirm(false)
+  }, [contextKey])
   if (
     !remote?.ai ||
     !allowed(title === undefined ? 'ideas.ai' : 'planning.ai', remote.grants)
@@ -559,20 +577,19 @@ export function Assistant({
     if (!confirmed) return confirm(true)
     busy(true)
     try {
-      onResult(
-        await api<AIResponse>(
-          'ai',
-          {
-            task: title === undefined ? 'ideas' : 'questions',
-            slot,
-            title,
-            requestId: Crypto.randomUUID(),
-            consent: true,
-            revision: remote!.revision,
-          },
-          v.user,
-        ),
+      const answer = await api<AIResponse>(
+        'ai',
+        {
+          task: title === undefined ? 'ideas' : 'questions',
+          slot,
+          title,
+          requestId: Crypto.randomUUID(),
+          consent: true,
+          revision: remote!.revision,
+        },
+        v.user,
       )
+      if (current.current === contextKey) onResult(answer)
     } catch (e) {
       alert((e as Error).message)
     } finally {

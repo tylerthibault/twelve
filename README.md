@@ -4,6 +4,10 @@ A monthly practice for two romantic partners. Notice something, plan a gesture, 
 
 The Expo client and TypeScript API live together. **The default web build uses real accounts and PostgreSQL.** For a quick look without a database, choose the separate demo below. This is early development software. Use synthetic information until the remaining security and account lifecycle work is complete.
 
+For an existing installation, see [upgrade and rollback](RELEASE.md) before changing the app. Keep this branch isolated until it passes review.
+
+**Cloudflare origin split.** When Cloudflare terminates public HTTPS and a trusted private tunnel uses HTTP to reach Coolify, keep APP_ORIGIN set to the public HTTPS origin without a port. Keep the working HTTP route to app port 4000 on the private side. Do not expose PostgreSQL or publish 4000 to the internet. If Coolify terminates TLS itself, use the HTTPS routing instructions below.
+
 ## Coolify with one private database
 
 Use **one Git-based Docker Compose application**. A Dockerfile build alone expects an existing database. The Compose stack builds the web/API, a short-lived migration job and one private PostgreSQL 17 service. This path creates a new installation. Do not point it at a pre-existing database or manually bind it to an existing volume.
@@ -59,13 +63,13 @@ ALLOW_REGISTRATION=true APP_ORIGIN=http://127.0.0.1:4000 npm run api
 
 Open **http://127.0.0.1:4000**. Use exactly the configured origin. The API serves the compiled web client and `/api` on the same port. After client edits, rebuild or use `npm run web` to build and start together. Registration is closed unless explicitly enabled. For networked access, use an HTTPS origin and a TLS reverse proxy. The Dockerfile builds one app/API image for a future private deployment. Run migrations separately before startup. The runtime listens on `HOST` and `PORT` and exposes a database health check at `/health`.
 
-Use two browser profiles. Register, review profile visibility, choose a start month, and generate a single-use invitation. Give the code directly to the other person. **Anyone holding the code can accept it for 24 hours.** The recipient accepts in their own session and adopts the inviter’s start month. Use Refresh account to see changes from the other browser. Disconnect archives both current workspaces and starts fresh ones. Archived records remain in the database and there is no restore screen yet.
+Use two browser profiles. Register, review profile visibility, choose a start month, and generate a single-use invitation. Give the code directly to the other person. **Anyone holding the code can accept it for 24 hours.** The recipient accepts in their own session and adopts the inviter’s start month. Active clients periodically revalidate partner access. Refresh account is also available. Disconnect archives both current workspaces and starts fresh ones. Archived records remain in the database and there is no restore screen yet.
 
 For native development set `EXPO_PUBLIC_API_URL` to the API’s HTTPS origin without a trailing slash and run `npm run ios` or `npm run android` with the respective development tools installed. For local fixtures only, use `EXPO_PUBLIC_DEMO=true npm start`. Keep credentials and provider secrets out of the Expo bundle.
 
 ## What works
 
-- **Today** presents the next action, personal progress and in-app reminders. **Journey** has one rolling, 12-month program. View future months, skip, edit, pause, move or cancel. The current program is versioned in source in `src/domain.ts`.
+- **Today** presents the next action, personal progress and in-app reminders. **Journey** has one rolling, 12-month program. View future months, skip, edit, pause, move or cancel. The API reads the enrolled PostgreSQL edition. The built-in edition remains the demo default.
 - **Journal** holds observations and ideas. Only the owner sees them. Mark observations inactive, edit or delete them. **Us** manages profiles, connections, shared history and memory. Current inputs and completed gestures remain separate.
 - The guided interview accepts typed answers. Supported web browsers offer optional question readout and dictation. Browser speech services may process audio externally. Native users can use keyboard dictation. Full conversational voice is unfinished.
 - Local prompts use shared interests, current observations and permitted feedback. Templates adapt questions and checklist lead times to the gesture. Adjust estimated dates and prerequisites before saving. Rescheduling keeps completed tasks intact.
@@ -75,7 +79,7 @@ For native development set `EXPO_PUBLIC_API_URL` to the API’s HTTPS origin wit
 
 `App.tsx` selects the authenticated client or the explicit local build. `src/domain.ts` is shared business logic. The server receives validated commands, checks session ownership, locks the account and rejects stale revisions. Sensitive owner documents are stored as JSONB in `journals`, with PostgreSQL row-level policies. A separate `publications` projection contains only selected profile fields, revealed summaries and shared reactions. A live reciprocal link is required for partner access. The runtime login is trusted server infrastructure. Never distribute it to clients.
 
-Passwords are salted and hashed with scrypt. Sessions use opaque, expiring, revocable tokens, stored as digests on the server. Web uses an HttpOnly SameSite cookie with Secure and a host prefix on HTTPS. Native bearer tokens use Expo SecureStore. Configure proxy rate limiting and trusted proxy handling before public use. No email verification, password reset, account deletion/export or independent security review yet.
+Passwords are salted and hashed with scrypt. Sessions use opaque, expiring, revocable tokens, stored as digests on the server. Web uses an HttpOnly SameSite cookie with Secure and a host prefix on HTTPS. Native bearer tokens use Expo SecureStore. Configure proxy rate limiting and trusted proxy handling before public use. Mail delivery is opt-in and requires a private relay. Independent security review remains outstanding.
 
 ### Optional AI
 
@@ -115,7 +119,7 @@ The browser scripts accept `CHROMIUM` as an optional path to the browser executa
 
 ## Before a live pilot
 
-Finish account recovery, verification, deletion, session maintenance and retention controls. Exercise backup restoration and private media access. Test physical devices, conversational voice, opt-in notification delivery, template enrollment/version administration, richer memory corrections, AI cost reconciliation and production rate limits. The application does not currently send push notifications, make purchases or book services.
+Review [release checks](RELEASE.md), including session retention, backup restoration, operator configuration, provider accounting, device testing and production rate limits. Private media, continuous voice and billing are outside the tested release. No automatic purchases or bookings.
 
 ### Development branch · account changes
 

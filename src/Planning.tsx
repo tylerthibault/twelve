@@ -1,7 +1,7 @@
 import { occasions } from './preferences'
 import { allowed } from './features'
 import { Assistant, type AIResponse } from './Online'
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { View } from 'react-native'
 import {
   C,
@@ -43,6 +43,7 @@ import {
 function Ideas() {
   const { v, go, slot, route } = useApp()
   const [extra, add] = useState<AIResponse['ideas']>([])
+  useEffect(() => add([]), [JSON.stringify(v.own.notes)])
   const i = route.slot ?? slot
   return (
     <>
